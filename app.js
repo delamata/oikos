@@ -183,6 +183,9 @@
       try { return localStorage.getItem('oikos-menu-colapsado') === '1'; } catch (e) { return false; }
     })(),
     // Quais temas do menu (ex: "Apoio ao Líder") estão fechados — lembrado entre sessões.
+    // painel "Mais": conta, ajustes e o resto do menu
+    sheetOpen: false,
+
     sidebarGruposFechados: (function () {
       try { return JSON.parse(localStorage.getItem('oikos-menu-grupos-fechados') || '{}'); } catch (e) { return {}; }
     })(),
@@ -250,6 +253,18 @@
     adminCelulaExcluindo: false,
     adminLinkSaving: false,
     adminLinkCopiado: false,
+
+    // Administração → Acessos
+    adminAba: 'acessos',          // acessos | estrutura
+    acessos: [],                  // acessos_da_rede(): quem tem login, convite, último acesso
+    acessosStatus: 'idle',
+    acessosFiltro: 'faltando',    // faltando | todos | convidados | comacesso
+    acessosBusca: '',
+    acessosMarcados: {},          // member_id -> true
+    acessosSaving: false,
+    acessosErro: null,
+    acessosFeito: null,           // { pessoas: [{nome,email}], senha } depois de liberar
+    acessosCopiado: false,
 
     // Administração → Reset de senha
     adminResetForm: { query: '', memberId: '', nome: '', email: '' },
@@ -992,6 +1007,163 @@
       return Promise.resolve('Não consegui falar com a Edge Function "admin-create-user". Ela provavelmente ainda não foi publicada no seu projeto Supabase, ou está numa versão antiga — veja "Criar login com senha inicial" no README e publique de novo.');
     }
     return Promise.resolve(msg || 'Não foi possível falar com o servidor.');
+  }
+
+  // Junta o cadastro (nome, posição, célula) com o que o banco sabe de
+  // acesso. Uma linha por pessoa que é liderança ou já tem e-mail.
+  function linhasAcessos(pessoas) {
+    var porId = {};
+    (state.acessos || []).forEach(function (a) { porId[a.member_id] = a; });
+    var busca = (state.acessosBusca || '').trim().toLowerCase();
+    var filtro = state.acessosFiltro;
+    return (pessoas || []).filter(function (p) {
+      if (p.active === false) return false;
+      var a = porId[p.id];
+      var eLideranca = FUNCOES_MINISTERIAIS.indexOf(funcaoDeMembro(p)) >= 0;
+      return eLideranca || !!(a && (a.tem_login || a.convite_email)) || !!p.email;
+    }).map(function (p) {
+      var a = porId[p.id] || {};
+      var email = (a.email || p.email || '').trim();
+      var estado = a.tem_login ? 'comacesso' : (a.convite_email ? 'convidado' : (email ? 'semacesso' : 'sememail'));
+      return {
+        id: p.id, nome: p.nome, nomeOriginal: p.nomeOriginal || p.nome, posicao: funcaoDeMembro(p) || p.posicao,
+        celula: p.celula ? celulaLabel(p.celula) : '—',
+        email: email, estado: estado, temLogin: !!a.tem_login,
+        ultimoAcesso: a.ultimo_acesso ? new Date(a.ultimo_acesso).toLocaleDateString('pt-BR') : '',
+        trocouSenha: !!a.senha_trocada,
+        podeLiberar: !!email && !a.tem_login,
+        marcado: !!state.acessosMarcados[p.id],
+      };
+    }).filter(function (l) {
+      if (busca && l.nome.toLowerCase().indexOf(busca) < 0 && l.email.toLowerCase().indexOf(busca) < 0) return false;
+      if (filtro === 'faltando') return l.estado === 'semacesso' || l.estado === 'sememail';
+      if (filtro === 'convidados') return l.estado === 'convidado';
+      if (filtro === 'comacesso') return l.estado === 'comacesso';
+      return true;
+    }).sort(function (a, b) {
+      var ordem = { semacesso: 0, sememail: 1, convidado: 2, comacesso: 3 };
+      return (ordem[a.estado] - ordem[b.estado]) || a.nome.localeCompare(b.nome, 'pt');
+    });
+  }
+
+  // ---- Acessos (Administração) ----
+  // Quem tem login, quem foi convidado e quem ainda não tem nada. A lista
+  // de pessoas é o cadastro que já existe; aqui só se liga o e-mail ao
+  // acesso (acessos_da_rede() + member_invites + a Edge Function).
+  function loadAcessos() {
+    if (!sb) return;
+    setState({ acessosStatus: 'loading' });
+    sb.rpc('acessos_da_rede').then(function (res) {
+      if (res.error) {
+        console.warn('Painel de acessos indisponível:', res.error.message);
+        setState({ acessosStatus: 'error' });
+        return;
+      }
+      setState({ acessos: res.data || [], acessosStatus: 'ok' });
+    });
+  }
+
+  function setAcessosFiltro(f) { setState({ acessosFiltro: f, acessosErro: null }); }
+  function setAcessosBusca(v) { setState({ acessosBusca: v }); }
+
+  function toggleAcessoMarcado(id) {
+    setState(function (st) {
+      var m = Object.assign({}, st.acessosMarcados);
+      if (m[id]) delete m[id]; else m[id] = true;
+      return { acessosMarcados: m, acessosErro: null };
+    });
+  }
+
+  function limparMarcadosAcessos() { setState({ acessosMarcados: {}, acessosFeito: null, acessosErro: null }); }
+
+  function marcarTodosAcessos(linhas) {
+    setState(function () {
+      var m = {};
+      linhas.forEach(function (l) { if (l.podeLiberar) m[l.id] = true; });
+      return { acessosMarcados: m, acessosErro: null };
+    });
+  }
+
+  // Liberar por Google = gravar o convite. Quando a pessoa entrar com o
+  // Google daquele e-mail, aceitar_convite() vincula sozinho.
+  function liberarAcessoGoogle(pessoas) {
+    if (!sb || !pessoas.length) return;
+    setState({ acessosSaving: true, acessosErro: null, acessosFeito: null });
+    var linhas = pessoas.map(function (p) { return { email: p.email, member_id: p.id }; });
+    sb.from('member_invites').upsert(linhas, { onConflict: 'email' }).then(function (res) {
+      if (res.error) { setState({ acessosSaving: false, acessosErro: res.error.message }); return; }
+      setState({
+        acessosSaving: false, acessosMarcados: {}, acessosCopiado: false,
+        acessosFeito: { tipo: 'google', pessoas: pessoas },
+      });
+      loadAcessos();
+    });
+  }
+
+  // Senha inicial: precisa da Edge Function (a chave secreta não pode vir
+  // para o navegador). Uma pessoa por vez, com a senha que o admin define.
+  function liberarAcessoSenha(pessoa, senha) {
+    if (!sb) return;
+    if ((senha || '').length < 6) { setState({ acessosErro: 'A senha inicial precisa ter pelo menos 6 caracteres.' }); return; }
+    setState({ acessosSaving: true, acessosErro: null, acessosFeito: null });
+    var acao = pessoa.temLogin ? 'reset' : 'criar';
+    sb.functions.invoke('admin-create-user', { body: { acao: acao, email: pessoa.email, password: senha, member_id: pessoa.id } }).then(function (res) {
+      if (res.error) {
+        edgeFunctionErro(res.error).then(function (msg) { setState({ acessosSaving: false, acessosErro: msg }); });
+        return;
+      }
+      if (res.data && res.data.error) { setState({ acessosSaving: false, acessosErro: res.data.error }); return; }
+      setState({
+        acessosSaving: false, acessosMarcados: {}, acessosCopiado: false,
+        acessosFeito: { tipo: acao === 'reset' ? 'reset' : 'senha', pessoas: [pessoa], senha: senha },
+      });
+      loadAcessos();
+    });
+  }
+
+  function textoAcessoPronto(feito) {
+    if (!feito) return '';
+    var p = feito.pessoas[0] || {};
+    var link = window.location.origin + window.location.pathname;
+    if (feito.tipo === 'google') {
+      if (feito.pessoas.length > 1) {
+        return [
+          'Oi! Liberei o acesso de vocês ao Sistema OIKOS.',
+          '',
+          '1. Abra ' + link,
+          '2. Toque em *Continuar com Google*',
+          '3. Entre com o e-mail que você já usa:',
+          '',
+        ].concat(feito.pessoas.map(function (x) { return '• ' + (x.nomeOriginal || x.nome) + ': ' + x.email; })).join('\n');
+      }
+      return textoConviteAcesso(p.nomeOriginal || p.nome, p.email);
+    }
+    return [
+      'Oi' + (p.nome ? ' ' + String(p.nomeOriginal || p.nome).split(/\s+/)[0] : '') + '! ' + (feito.tipo === 'reset' ? 'Sua senha do Sistema OIKOS foi redefinida.' : 'Criei o seu acesso ao Sistema OIKOS.'),
+      '',
+      'Para entrar:',
+      '1. Abra ' + link,
+      '2. E-mail: ' + p.email,
+      '3. Senha temporária: ' + feito.senha,
+      '',
+      'Assim que entrar, o sistema pede para você criar a sua própria senha.',
+    ].join('\n');
+  }
+
+  function compartilharAcesso() {
+    var texto = textoAcessoPronto(state.acessosFeito);
+    if (texto) window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank');
+  }
+
+  function copiarAcesso() {
+    var texto = textoAcessoPronto(state.acessosFeito);
+    if (!texto) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(texto).then(function () { setState({ acessosCopiado: true }); },
+        function () { window.prompt('Copie a mensagem:', texto); });
+      return;
+    }
+    window.prompt('Copie a mensagem:', texto);
   }
 
   // ---- Reset de senha (Administração) ----
@@ -3176,7 +3348,10 @@
       goMov: function () { setState({ tab: 'mov', sidebarOpen: false }); },
       isRel: isRel,
       goRel: function () { abrirRelatorios(souFull); },
-      goHierarquia: function () { setState({ tab: 'hierarquia', sidebarOpen: false }); },
+      goHierarquia: function () {
+        setState({ tab: 'hierarquia', sidebarOpen: false, sheetOpen: false });
+        if (state.acessosStatus === 'idle') loadAcessos();
+      },
       isMinhaCelula: isMinhaCelula,
       goMinhaCelula: function () { setState({ tab: 'minhacelula', sidebarOpen: false }); },
       podeEditarDadosCelula: podeEditarDadosCelula, souDiscipulador: souDiscipulador,
@@ -3211,6 +3386,19 @@
       encontroForm: state.encontroForm, onEncontroForm: function (key) { return function (e) { setEncontroForm(key, e.target.value); }; },
       abrirFormEncontro: abrirFormEncontro, fecharFormEncontro: fecharFormEncontro,
       publicarPalavraEncontro: function () { publicarPalavraEncontro(); },
+      sheetOpen: state.sheetOpen,
+      abrirSheet: function () { setState({ sheetOpen: true }); },
+      fecharSheet: function () { setState({ sheetOpen: false, editandoSubtitulo: false }); },
+      meuNome: (meuMembro && (meuMembro.nomeOriginal || meuMembro.nome)) || state.meuNome || '',
+      // O que a barra de contexto mostra como recorte atual.
+      escopoAtual: escopoDaTela(souFull),
+      // Buscar no topo leva direto para o Cadastro de Membros filtrado.
+      buscarGeral: function (e) {
+        var texto = e.target.value;
+        setState(function (st) {
+          return { q: texto, tab: texto.trim() && st.tab !== 'cadastro' ? 'cadastro' : st.tab, selected: null };
+        });
+      },
       sidebarOpen: state.sidebarOpen,
       openSidebar: function () { setState({ sidebarOpen: true }); },
       closeSidebar: function () { setState({ sidebarOpen: false }); },
@@ -3256,6 +3444,24 @@
       onAdminCelulaEdit: function (key) { return function (e) { setAdminCelulaEdit(key, e.target.value); }; },
       salvarEdicaoCelula: function (e) { if (e && e.preventDefault) e.preventDefault(); salvarEdicaoCelula(); },
       cancelarEdicaoCelula: function () { cancelarEdicaoCelula(); },
+      adminAba: state.adminAba,
+      setAdminAba: function (aba) { return function () { setState({ adminAba: aba }); if (aba === 'acessos' && state.acessosStatus === 'idle') loadAcessos(); }; },
+      acessosStatus: state.acessosStatus, acessosFiltro: state.acessosFiltro, acessosBusca: state.acessosBusca,
+      acessosSaving: state.acessosSaving, acessosErro: state.acessosErro, acessosFeito: state.acessosFeito,
+      acessosCopiado: state.acessosCopiado, acessosMarcados: state.acessosMarcados,
+      acessosTexto: textoAcessoPronto(state.acessosFeito),
+      acessosLinhas: linhasAcessos(allPessoas),
+      onAcessosBusca: function (e) { setAcessosBusca(e.target.value); },
+      setAcessosFiltro: function (f) { return function () { setAcessosFiltro(f); }; },
+      toggleAcesso: function (id) { return function () { toggleAcessoMarcado(id); }; },
+      marcarTodosAcessos: function (linhas) { return function () { marcarTodosAcessos(linhas); }; },
+      limparMarcadosAcessos: function () { limparMarcadosAcessos(); },
+      liberarGoogle: function (pessoas) { return function () { liberarAcessoGoogle(pessoas); }; },
+      liberarSenha: function (pessoa) { return function () { liberarAcessoSenha(pessoa, (document.getElementById('acesso-senha') || {}).value || ''); }; },
+      pedirEmail: function (id) { return function () { var m = memberById(id); if (m) startEditMembro(m); }; },
+      compartilharAcesso: function () { compartilharAcesso(); },
+      copiarAcesso: function () { copiarAcesso(); },
+      fecharAcessoFeito: function () { setState({ acessosFeito: null, acessosCopiado: false }); },
       adminResetForm: state.adminResetForm,
       adminResetSaving: state.adminResetSaving, adminResetErro: state.adminResetErro,
       adminResetFeito: state.adminResetFeito, adminResetCopiado: state.adminResetCopiado,
@@ -3422,91 +3628,153 @@
       navIcon(iconKey) + '<span class="lbl">' + escHtml(label) + '</span>' + alerta + (locked ? lockIcon : '') + '</button>';
   }
 
-  function sidebarHtml(vals) {
-    // O menu só existe para quem entrou: sem sessão a tela é o login.
+  // Destinos do sistema, em grupos. A faixa de ícones (computador), a
+  // barra de abas (celular) e o painel "Mais" leem todos daqui — um
+  // destino novo entra uma vez só.
+  function destinosMenu(vals) {
     var solicitacoesN = vals.souFull ? (vals.solicitacoes || []).length : 0;
-    var grupos = [
-      { label: 'Menu', items: [
-        { icon: 'home', label: 'Início', active: vals.isHome, onClick: vals.goHome, show: true },
-        { icon: 'cadastro', label: 'Cadastro de Membros', active: vals.isCadastro, onClick: vals.goCadastro, show: true },
-        { icon: 'freq', label: 'Frequência', active: vals.isFreq, onClick: vals.goFreq, show: true },
-        { icon: 'rel', label: 'Relatórios', active: vals.isRel, onClick: vals.goRel, show: true },
-        { icon: 'mov', label: 'Movimentações', active: vals.isMov, onClick: vals.goMov, show: true },
-        { icon: 'celula', label: 'Dados da Célula', active: vals.isMinhaCelula, onClick: vals.goMinhaCelula, show: vals.podeEditarDadosCelula },
+    return [
+      { grupo: 'Visão', itens: [
+        { icon: 'home', label: 'Início', curto: 'Início', active: vals.isHome, onClick: vals.goHome, show: true },
+        { icon: 'rel', label: 'Relatórios', curto: 'Relatórios', active: vals.isRel, onClick: vals.goRel, show: true },
+        { icon: 'ia', label: 'Oikos IA', curto: 'Oikos IA', active: vals.isIa, onClick: vals.goIa, show: vals.souFull },
       ] },
-      { label: 'Apoio ao Líder', items: [
-        { icon: 'culto', label: 'Palavras do Culto', active: vals.isEsbocos, onClick: vals.goEsbocos, show: true },
-        { icon: 'encontro', label: 'Encontro com Deus', active: vals.isEncontro, onClick: vals.goEncontro, show: true },
-        { icon: 'mural', label: 'Mural QG', active: vals.isMural, onClick: vals.goMural, show: true,
+      { grupo: 'Pessoas', itens: [
+        { icon: 'cadastro', label: 'Cadastro de Membros', curto: 'Cadastro', active: vals.isCadastro, onClick: vals.goCadastro, show: true },
+        { icon: 'mov', label: 'Movimentações', curto: 'Movimen.', active: vals.isMov, onClick: vals.goMov, show: true },
+      ] },
+      { grupo: 'Encontros', itens: [
+        { icon: 'freq', label: 'Frequência', curto: 'Frequência', active: vals.isFreq, onClick: vals.goFreq, show: true },
+        { icon: 'celula', label: 'Dados da Célula', curto: 'Célula', active: vals.isMinhaCelula, onClick: vals.goMinhaCelula, show: vals.podeEditarDadosCelula },
+        { icon: 'trilho', label: 'Trilho do Vencedor', curto: 'Trilho', active: vals.isTrilho, onClick: vals.goTrilho, show: true },
+        { icon: 'externo', label: 'Trilho — Turmas e Presença', curto: 'Turmas', active: false, onClick: vals.abrirTrilhoApp, show: true },
+      ] },
+      { grupo: 'Apoio', itens: [
+        { icon: 'culto', label: 'Palavras do Culto', curto: 'Palavras', active: vals.isEsbocos, onClick: vals.goEsbocos, show: true },
+        { icon: 'encontro', label: 'Encontro com Deus', curto: 'Encontro', active: vals.isEncontro, onClick: vals.goEncontro, show: true },
+        { icon: 'mural', label: 'Mural QG', curto: 'Mural', active: vals.isMural, onClick: vals.goMural, show: true,
           badge: vals.muralNaoLidas, badgeTitle: vals.muralNaoLidas === 1 ? '1 aviso não lido' : vals.muralNaoLidas + ' avisos não lidos' },
       ] },
-      { label: 'Trilho do Vencedor', items: [
-        { icon: 'trilho', label: 'Trilho do Vencedor', active: vals.isTrilho, onClick: vals.goTrilho, show: true },
-        { icon: 'externo', label: 'Trilho — Turmas e Presença', active: false, onClick: vals.abrirTrilhoApp, show: true },
-      ] },
-      { label: 'Ferramentas e gestão', items: [
-        { icon: 'ia', label: 'Oikos IA', active: vals.isIa, onClick: vals.goIa, show: vals.souFull },
-        { icon: 'novo', label: '+ Novo Cadastro', active: vals.isNovo, onClick: vals.goNovo, show: true },
-        { icon: 'hierarquia', label: 'Administração', active: vals.isHierarquia, onClick: vals.goHierarquia, show: vals.souFull, badge: solicitacoesN,
-          badgeTitle: solicitacoesN === 1 ? '1 pedido de acesso novo' : solicitacoesN + ' pedidos de acesso novos' },
+      { grupo: 'Sistema', itens: [
+        { icon: 'hierarquia', label: 'Administração', curto: 'Admin', active: vals.isHierarquia, onClick: vals.goHierarquia, show: vals.souFull,
+          badge: solicitacoesN, badgeTitle: solicitacoesN === 1 ? '1 pedido de acesso novo' : solicitacoesN + ' pedidos de acesso novos' },
       ] },
     ];
-    var nav = grupos.map(function (g) {
-      var itens = g.items.filter(function (it) { return it.show; });
-      if (!itens.length) return '';
-      var fechado = !!vals.sidebarGruposFechados[g.label];
-      return '<div class="nav-group' + (fechado ? ' fechado' : '') + '">' +
-        '<button type="button" class="nav-label" ' + cb(function () { vals.toggleGrupoMenu(g.label); }) + ' aria-expanded="' + (fechado ? 'false' : 'true') + '" title="' + (fechado ? 'Mostrar' : 'Esconder') + ' ' + escHtml(g.label) + '">' +
-        navChevronIcon + '<span>' + escHtml(g.label) + '</span></button>' +
-        itens.map(function (it) { return sideNavItem(it.icon, it.label, it.active, it.onClick, it.locked, it.badge, it.badgeTitle); }).join('') +
-        '</div>';
-    }).join('');
-
-    var subtituloHtml = vals.editandoSubtitulo
-      ? '<form ' + cb(function (e) { if (e && e.preventDefault) e.preventDefault(); vals.salvarSubtitulo(document.getElementById('sidebar-subtitulo-input').value); }, 'submit') + ' class="sys-sub-row">' +
-        '<input id="sidebar-subtitulo-input" class="sys-sub-input" value="' + escHtml(vals.subtitulo) + '" maxlength="60" ' + cb(vals.cancelarEdicaoSubtitulo, 'blur') + '>' +
-        '</form>'
-      : '<div class="sys-sub-row"><span class="sys-sub">' + escHtml(vals.subtitulo) + '</span>' +
-        (vals.souFull ? '<button type="button" class="edit-btn" ' + cb(vals.iniciarEdicaoSubtitulo) + ' title="Editar subtítulo">' + pencilIcon + '</button>' : '') +
-        '</div>';
-
-    var footer = '<div class="footer">' +
-        '<button class="sync" ' + cb(vals.onRefresh) + ' title="Sincronizar agora com a planilha">' +
-        '<span class="sync-dot" style="background:' + vals.sync.dot + '"></span>' +
-        '<span class="sync-label">' + escHtml(vals.sync.text) + '</span>' +
-        '</button>' +
-        '<div class="total-row"><b>' + vals.totalAll + '</b><span>pessoas cadastradas</span></div>' +
-        '<div class="who">' +
-        '<div class="email">' + escHtml(vals.userEmail) + '</div>' +
-        '<button ' + cb(vals.logout) + ' class="logout-btn">Sair</button>' +
-        '</div></div>';
-
-    return '' +
-      '<aside class="sidebar' + (vals.sidebarOpen ? ' sidebar-open' : '') + (vals.sidebarCollapsed ? ' collapsed' : '') + '">' +
-      '<div class="brand-top">' +
-      '<img src="assets/logo-videira.png" alt="Videira Igreja em Células" class="brand-logo">' +
-      '<button ' + cb(vals.toggleSidebarCollapsed) + ' class="collapse-btn" title="' + (vals.sidebarCollapsed ? 'Mostrar menu' : 'Esconder menu') + '" aria-label="' + (vals.sidebarCollapsed ? 'Mostrar menu' : 'Esconder menu') + '">' + collapseIcon + '</button>' +
-      '<button ' + cb(vals.closeSidebar) + ' class="sidebar-close-btn" style="border:none;background:rgba(255,255,255,.1);color:#fff;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:15px;line-height:1">✕</button>' +
-      '</div>' +
-      '<div class="sys">' +
-      '<div class="sys-title">OIKOS</div>' +
-      subtituloHtml +
-      '</div>' +
-      '<nav>' + nav + '</nav>' +
-      footer +
-      '</aside>' +
-      '<div class="sidebar-backdrop' + (vals.sidebarOpen ? ' show' : '') + '" ' + cb(vals.closeSidebar) + '></div>';
   }
 
-  function mobileTopbarHtml(vals) {
-    // No celular o menu fica escondido: um ponto no botão avisa que há
-    // pedidos de acesso esperando na Administração.
+  function iniciaisDe(texto) {
+    var partes = String(texto || '').trim().split(/[\s@.]+/).filter(Boolean);
+    if (!partes.length) return 'EU';
+    return (partes[0][0] + (partes[1] ? partes[1][0] : '')).toUpperCase();
+  }
+
+  // Faixa de ícones (computador): ícone com o nome embaixo, em grupos.
+  function railHtml(vals) {
+    var grupos = destinosMenu(vals).map(function (g) {
+      var itens = g.itens.filter(function (it) { return it.show; });
+      if (!itens.length) return '';
+      return '<div class="rail-grupo">' + escHtml(g.grupo) + '</div>' +
+        itens.map(function (it) {
+          return '<button type="button" ' + cb(it.onClick) + ' class="rail-item' + (it.active ? ' active' : '') + '"' +
+            ' title="' + escHtml(it.label) + '" aria-current="' + (it.active ? 'page' : 'false') + '">' +
+            navIcon(it.icon) + '<span>' + escHtml(it.curto) + '</span>' +
+            (it.badge ? '<em class="nav-alerta" style="position:absolute;top:4px;right:10px;font-style:normal" title="' + escHtml(it.badgeTitle || '') + '">' + (it.badge > 99 ? '99+' : it.badge) + '</em>' : '') +
+            '</button>';
+        }).join('');
+    }).join('');
+    return '<nav class="rail vidro-escuro" aria-label="Menu do sistema">' +
+      '<div class="rail-logo" title="Sistema OIKOS">O</div>' + grupos +
+      '<div class="rail-fim">' +
+      '<button type="button" class="rail-eu" ' + cb(vals.abrirSheet) + ' title="' + escHtml(vals.userEmail) + ' — conta e ajustes">' + escHtml(iniciaisDe(vals.meuNome || vals.userEmail)) + '</button>' +
+      '</div></nav>';
+  }
+
+  // Barra de contexto: busca, recorte atual, ação principal e avisos.
+  function topbarHtml(vals) {
     var pendentes = vals.souFull ? (vals.solicitacoes || []).length : 0;
-    return '<div class="mobile-topbar">' +
-      '<button ' + cb(vals.openSidebar) + ' style="position:relative;border:none;background:#eef2f7;width:36px;height:36px;border-radius:9px;cursor:pointer;color:#1B2344;font-size:17px;line-height:1">☰' +
-      (pendentes ? '<span class="nav-alerta-ponto" title="Pedidos de acesso na Administração"></span>' : '') + '</button>' +
-      '<div style="font-family:\'Spectral\',serif;font-weight:700;font-size:15px;color:#1B2344">Sistema OIKOS</div>' +
-      '</div>';
+    return '<header class="topbar vidro">' +
+      '<label class="topbar-busca" for="busca-geral">' +
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#8a99ab" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4-4"></path></svg>' +
+      '<input id="busca-geral" type="text" placeholder="Buscar pessoa pelo nome…" value="' + escHtml(vals.q) + '" ' + cb(vals.buscarGeral, 'input') + '>' +
+      '</label>' +
+      '<div class="topbar-escopo"><b>Recorte</b><span>' + escHtml(vals.escopoAtual) + '</span></div>' +
+      '<button type="button" class="topbar-acao" ' + cb(vals.goNovo) + ' title="Cadastrar uma pessoa nova">' +
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>' +
+      '<span class="lbl">Novo cadastro</span></button>' +
+      (vals.souFull
+        ? '<button type="button" class="topbar-ico" ' + cb(vals.goHierarquia) + ' title="' + (pendentes ? pendentes + ' pedido(s) de acesso' : 'Nenhum pedido de acesso') + '" aria-label="Pedidos de acesso">' +
+          '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"></path><path d="M10.5 21a2 2 0 0 0 3 0"></path></svg>' +
+          (pendentes ? '<span class="nav-alerta-ponto"></span>' : '') + '</button>'
+        : '') +
+      '<button type="button" class="topbar-ico" ' + cb(vals.abrirSheet) + ' title="Conta, sincronização e ajustes" aria-label="Mais">' +
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="19" cy="12" r="1.7"></circle></svg>' +
+      '</button>' +
+      '</header>';
+  }
+
+  // Celular: quatro destinos fixos, o botão de lançar presença no meio e
+  // "Mais" para o resto.
+  function tabbarHtml(vals) {
+    var pendentes = (vals.souFull ? (vals.solicitacoes || []).length : 0) + (vals.muralNaoLidas || 0);
+    var aba = function (icon, label, active, onClick, badge) {
+      return '<button type="button" class="tab' + (active ? ' active' : '') + '" ' + cb(onClick) + '>' +
+        navIcon(icon) + '<span>' + escHtml(label) + '</span>' +
+        (badge ? '<em class="sheet-badge" style="font-style:normal">' + (badge > 9 ? '9+' : badge) + '</em>' : '') + '</button>';
+    };
+    return '<nav class="tabbar vidro" aria-label="Menu">' +
+      aba('home', 'Início', vals.isHome, vals.goHome) +
+      aba('cadastro', 'Pessoas', vals.isCadastro, vals.goCadastro) +
+      '<button type="button" class="tab-fab" ' + cb(vals.goFreq) + ' title="Lançar presença" aria-label="Lançar presença">' +
+      '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"></rect><path d="m8.5 13 2.5 2.5 4.5-5"></path></svg></button>' +
+      aba('rel', 'Relatórios', vals.isRel, vals.goRel) +
+      aba('mural', 'Mais', false, vals.abrirSheet, pendentes) +
+      '</nav>';
+  }
+
+  // Painel "Mais": o resto dos destinos, a conta e os ajustes.
+  function sheetHtml(vals) {
+    if (!vals.sheetOpen) return '';
+    var principais = ['Início', 'Cadastro de Membros', 'Frequência', 'Relatórios'];
+    var itens = [];
+    destinosMenu(vals).forEach(function (g) {
+      g.itens.forEach(function (it) { if (it.show) itens.push(it); });
+    });
+    var lista = itens.map(function (it) {
+      var soNoCelular = principais.indexOf(it.label) >= 0 ? ' data-so-celular="1"' : '';
+      return '<button type="button" class="sheet-item' + (it.active ? ' active' : '') + '"' + soNoCelular + ' ' + cb(function () { vals.fecharSheet(); it.onClick(); }) + '>' +
+        navIcon(it.icon) + '<span>' + escHtml(it.label) + '</span>' +
+        (it.badge ? '<span class="sheet-badge">' + it.badge + '</span>' : '') + '</button>';
+    }).join('');
+
+    var nome = vals.editandoSubtitulo
+      ? '<form ' + cb(function (e) { if (e && e.preventDefault) e.preventDefault(); vals.salvarSubtitulo(document.getElementById('sheet-subtitulo').value); }, 'submit') + '>' +
+        '<input id="sheet-subtitulo" value="' + escHtml(vals.subtitulo) + '" maxlength="60" style="width:100%;box-sizing:border-box;padding:9px 11px;border-radius:12px;border:1px solid rgba(20,36,58,.16);font-family:inherit;font-size:13px;font-weight:700">' +
+        '</form>'
+      : '<div style="display:flex;align-items:center;gap:6px"><span style="font-size:13px;font-weight:700;color:#44546a">' + escHtml(vals.subtitulo) + '</span>' +
+        (vals.souFull ? '<button type="button" ' + cb(vals.iniciarEdicaoSubtitulo) + ' title="Editar o nome da igreja" style="border:none;background:none;cursor:pointer;color:#8a99ab;display:flex;padding:3px">' + pencilIcon + '</button>' : '') + '</div>';
+
+    return '<div class="sheet-fundo" ' + cb(vals.fecharSheet) + '></div>' +
+      '<aside class="sheet vidro" role="dialog" aria-label="Conta e menu">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">' +
+      '<h3>Menu e conta</h3>' +
+      '<button type="button" ' + cb(vals.fecharSheet) + ' aria-label="Fechar" style="border:none;background:rgba(20,36,58,.07);width:32px;height:32px;border-radius:11px;cursor:pointer;font-size:15px;color:#44546a;line-height:1">✕</button>' +
+      '</div>' +
+      '<div class="sheet-bloco">' +
+      '<div style="display:flex;align-items:center;gap:11px">' +
+      '<div class="rail-eu" style="cursor:default">' + escHtml(iniciaisDe(vals.meuNome || vals.userEmail)) + '</div>' +
+      '<div style="min-width:0"><div style="font-size:13.5px;font-weight:800;overflow-wrap:anywhere">' + escHtml(vals.meuNome || 'Você') + '</div>' +
+      '<div style="font-size:11.5px;color:#7b8aa0;overflow-wrap:anywhere">' + escHtml(vals.userEmail) + '</div></div>' +
+      '</div>' +
+      '<button type="button" ' + cb(vals.logout) + ' style="align-self:flex-start;border:none;background:none;padding:0;color:#B0281E;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer">Sair do sistema</button>' +
+      '</div>' +
+      '<div class="sheet-lista">' + lista + '</div>' +
+      '<div class="sheet-bloco">' +
+      '<button type="button" ' + cb(vals.onRefresh) + ' style="display:flex;align-items:center;gap:8px;border:none;background:none;padding:0;font-family:inherit;font-size:12.5px;font-weight:700;color:#44546a;cursor:pointer">' +
+      '<span style="width:8px;height:8px;border-radius:50%;background:' + vals.sync.dot + '"></span>' + escHtml(vals.sync.text) + '</button>' +
+      '<div style="font-size:12.5px;color:#7b8aa0;font-weight:600"><b style="color:#14243a;font-size:15px">' + vals.totalAll + '</b> pessoas cadastradas</div>' +
+      nome +
+      '</div>' +
+      '</aside>';
   }
 
   // Mesmo cartão dos indicadores do Início (home-card / home-kpi).
@@ -4243,6 +4511,18 @@
   // Células em que a pessoa logada pode lançar/consultar frequência —
   // espelha a RLS: acesso total vê todas; discipulador/obreiro (e o
   // cônjuge) veem as suas; líder vê a própria.
+  // Texto curto do recorte que a pessoa está vendo, para a barra de contexto.
+  function escopoDaTela(souFull) {
+    var hf = state.homeFilters || {};
+    var nomeDe = function (id) { var m = memberById(id); return m ? m.nome : ''; };
+    if (souFull && (hf.discipulador || hf.obreiro)) return 'Rede de ' + (nomeDe(hf.discipulador || hf.obreiro) || 'discipulador');
+    if (souFull) return 'Toda a igreja';
+    var minhas = celulasDoUsuario(false);
+    if (minhas.length === 1) return celulaLabel(minhas[0]);
+    if (minhas.length > 1) return 'Sua rede · ' + minhas.length + ' células';
+    return 'Sua célula';
+  }
+
   function celulasDoUsuario(souFull) {
     var lista = currentCelulaList();
     if (souFull) return lista;
@@ -6414,30 +6694,60 @@
   }
 
   function loginHtml(vals) {
-    return '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px">' +
-      '<div style="width:100%;max-width:360px;background:#fff;border:1px solid #e2e9f2;border-radius:14px;padding:28px;box-shadow:0 4px 20px rgba(20,36,58,.08)">' +
-      '<img src="assets/logo-videira.png" alt="Videira Igreja em Células" style="height:40px;width:auto;margin-bottom:16px">' +
-      '<div style="font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#0E7A68;font-weight:800;margin-bottom:6px">Sistema OIKOS</div>' +
-      '<div style="font-family:\'Spectral\',serif;font-weight:700;font-size:20px;margin-bottom:4px">Entrar</div>' +
-      '<div style="font-size:12.5px;color:#6b7c93;margin-bottom:20px">Acesso restrito aos líderes da Videira SCS.</div>' +
-      (vals.loginError ? '<div style="background:#f7e2e2;color:#a02020;border-radius:9px;padding:9px 12px;font-size:12.5px;font-weight:600;margin-bottom:14px">' + escHtml(vals.loginError) + '</div>' : '') +
-      '<form ' + cb(vals.doLogin, 'submit') + ' style="display:flex;flex-direction:column;gap:12px">' +
-      '<div><label style="font-size:12px;color:#6b7c93;font-weight:600">E-mail</label>' +
-      '<input type="email" id="login-email" value="' + escHtml(vals.loginForm.email) + '" style="width:100%;margin-top:5px;padding:10px 12px;border:1px solid #d4deea;border-radius:9px;font-size:14px;box-sizing:border-box"></div>' +
-      '<div><label style="font-size:12px;color:#6b7c93;font-weight:600">Senha</label>' +
-      '<input type="password" id="login-senha" value="' + escHtml(vals.loginForm.senha) + '" style="width:100%;margin-top:5px;padding:10px 12px;border:1px solid #d4deea;border-radius:9px;font-size:14px;box-sizing:border-box"></div>' +
-      '<button type="submit"' + (vals.loginLoading ? ' disabled' : '') + ' style="margin-top:4px;padding:12px;border:none;border-radius:9px;background:#1B2344;color:#fff;font-size:14px;font-weight:700;cursor:pointer">' + (vals.loginLoading ? 'Entrando…' : 'Entrar') + '</button>' +
-      '</form>' +
-      '<div style="display:flex;align-items:center;gap:10px;margin:16px 0 14px">' +
-      '<div style="flex:1;height:1px;background:#e2e9f2"></div>' +
-      '<div style="font-size:11px;color:#8a99ab;font-weight:600">ou</div>' +
-      '<div style="flex:1;height:1px;background:#e2e9f2"></div>' +
+    var campo = 'width:100%;box-sizing:border-box;margin-top:6px;padding:13px 14px;border-radius:14px;border:1px solid rgba(20,36,58,.14);background:rgba(255,255,255,.85);font-size:14px;font-family:inherit;color:#14243a';
+    return '<div style="min-height:100vh;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:28px;background:linear-gradient(135deg,#101936 0%,#1d3b74 42%,#0e7a68 100%)">' +
+      '<div aria-hidden="true" style="position:absolute;width:620px;height:620px;left:-180px;top:-220px;border-radius:50%;background:radial-gradient(circle at 40% 40%,rgba(107,63,160,.85),rgba(107,63,160,0) 62%)"></div>' +
+      '<div aria-hidden="true" style="position:absolute;width:560px;height:560px;right:-140px;bottom:-200px;border-radius:50%;background:radial-gradient(circle at 50% 50%,rgba(20,180,156,.72),rgba(20,180,156,0) 62%)"></div>' +
+
+      '<div class="login-grid" style="position:relative;display:flex;gap:26px;align-items:stretch;width:100%;max-width:1020px">' +
+
+      '<div class="login-lado vidro-escuro" style="flex:1 1 400px;border-radius:30px;padding:38px;display:flex;flex-direction:column;justify-content:space-between;color:#fff">' +
+      '<div>' +
+      '<img src="assets/logo-videira.png" alt="Videira Igreja em Células" style="height:34px;width:auto">' +
+      '<div style="font-size:36px;font-weight:800;letter-spacing:-.03em;line-height:1.12;margin-top:36px">A rede inteira,<br>em um lugar só.</div>' +
+      '<div style="font-size:14px;line-height:1.6;color:rgba(255,255,255,.76);margin-top:14px;max-width:34ch">Células, frequência, a jornada de cada pessoa e os relatórios da igreja. Cada líder enxerga a sua parte.</div>' +
       '</div>' +
-      '<button ' + cb(vals.loginComGoogle) + ' style="display:flex;align-items:center;justify-content:center;gap:9px;width:100%;padding:11px;border:1px solid #d4deea;border-radius:9px;background:#fff;font-size:13.5px;font-weight:600;color:#14243a;cursor:pointer">' +
+      '<div style="display:flex;gap:28px;padding-top:24px;margin-top:24px;border-top:1px solid rgba(255,255,255,.18);font-weight:600">' +
+      '<div><div style="font-size:22px;font-weight:800">Células</div><div style="font-size:11.5px;color:rgba(255,255,255,.66)">presença em 1 minuto</div></div>' +
+      '<div><div style="font-size:22px;font-weight:800">Relatórios</div><div style="font-size:11.5px;color:rgba(255,255,255,.66)">prontos para o grupo</div></div>' +
+      '</div>' +
+      '</div>' +
+
+      '<div class="vidro-forte" style="flex:1 1 440px;border-radius:30px;padding:36px;display:flex;flex-direction:column;gap:16px;color:#14243a">' +
+      '<div>' +
+      '<div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;font-weight:800;color:#0E7A68">Acesso da liderança</div>' +
+      '<h1 style="margin:8px 0 4px;font-size:28px;font-weight:800;letter-spacing:-.025em">Entrar</h1>' +
+      '<div style="font-size:13.5px;color:#5a6b80">Use a conta Google que o administrador liberou para você.</div>' +
+      '</div>' +
+      (vals.loginError ? '<div style="background:rgba(176,40,30,.1);color:#a02020;border-radius:12px;padding:10px 13px;font-size:12.5px;font-weight:700">' + escHtml(vals.loginError) + '</div>' : '') +
+
+      '<button type="button" ' + cb(vals.loginComGoogle) + ' style="display:flex;align-items:center;justify-content:center;gap:11px;width:100%;padding:16px;border:1px solid rgba(20,36,58,.12);border-radius:16px;background:#fff;font-family:inherit;font-size:15px;font-weight:800;color:#14243a;cursor:pointer;box-shadow:0 12px 26px -16px rgba(16,24,48,.5)">' +
       googleIcon + ' Continuar com Google</button>' +
-      '<div style="margin-top:16px;text-align:center;display:flex;flex-direction:column;gap:8px">' +
-      '<button ' + cb(vals.irParaCadastroPublico) +' style="border:none;background:none;padding:0;color:#6b7c93;font-size:12.5px;font-weight:600;cursor:pointer">Sou visitante, quero me cadastrar</button>' +
-      '</div></div></div>';
+      '<div style="font-size:11.5px;color:#6b7c93;text-align:center;margin-top:-8px;font-weight:600">Sem senha para decorar. É a mesma conta do seu celular.</div>' +
+
+      '<div style="display:flex;align-items:center;gap:12px">' +
+      '<div style="flex:1;height:1px;background:rgba(20,36,58,.12)"></div>' +
+      '<div style="font-size:11px;color:#8a99ab;font-weight:700">ou</div>' +
+      '<div style="flex:1;height:1px;background:rgba(20,36,58,.12)"></div>' +
+      '</div>' +
+
+      '<form ' + cb(vals.doLogin, 'submit') + ' style="display:flex;flex-direction:column;gap:11px">' +
+      '<div><label for="login-email" style="font-size:12px;color:#5a6b80;font-weight:700">E-mail</label>' +
+      '<input type="email" id="login-email" autocomplete="email" value="' + escHtml(vals.loginForm.email) + '" placeholder="voce@email.com" style="' + campo + '"></div>' +
+      '<div><label for="login-senha" style="font-size:12px;color:#5a6b80;font-weight:700">Senha</label>' +
+      '<input type="password" id="login-senha" autocomplete="current-password" value="' + escHtml(vals.loginForm.senha) + '" placeholder="••••••••" style="' + campo + '"></div>' +
+      '<button type="submit"' + (vals.loginLoading ? ' disabled' : '') + ' style="margin-top:4px;padding:14px;border:none;border-radius:14px;background:linear-gradient(135deg,#1B2344,#2a4290);color:#fff;font-family:inherit;font-size:14.5px;font-weight:800;cursor:pointer;box-shadow:0 14px 28px -16px rgba(27,35,68,.9)">' +
+      (vals.loginLoading ? 'Entrando…' : 'Entrar com e-mail') + '</button>' +
+      '</form>' +
+
+      '<div style="display:flex;gap:10px">' +
+      '<button type="button" ' + cb(vals.irParaCadastroPublico) + ' style="flex:1;padding:12px;border-radius:14px;background:rgba(20,156,136,.12);border:1px solid rgba(20,156,136,.25);font-family:inherit;font-size:12.5px;font-weight:800;color:#0E7A68;cursor:pointer">Sou visitante</button>' +
+      '<button type="button" ' + cb(vals.irParaLideranca) + ' style="flex:1;padding:12px;border-radius:14px;background:rgba(46,79,199,.1);border:1px solid rgba(46,79,199,.22);font-family:inherit;font-size:12.5px;font-weight:800;color:#2E4FC7;cursor:pointer">Já sou líder</button>' +
+      '</div>' +
+      '<div style="font-size:11.5px;color:#6b7c93;text-align:center;font-weight:600">Esqueceu a senha? Fale com o administrador — ele redefine em Administração → Acessos.</div>' +
+      '</div>' +
+
+      '</div></div>';
   }
 
   // "Já sou líder" — mesmo cartão do cadastro público. Etapas: inicio
@@ -6967,10 +7277,108 @@
       'Feitos em "Já sou líder", na tela de cadastro. "Liberar acesso" preenche a Nova Liderança abaixo — confira, crie o login e salve.', body);
   }
 
+  var ACESSO_ESTADOS = {
+    comacesso: ['Com acesso', '#0E7A68', 'rgba(14,122,104,.14)'],
+    convidado: ['Convite enviado', '#A1780F', 'rgba(161,120,15,.16)'],
+    semacesso: ['Sem acesso', '#B0281E', 'rgba(176,40,30,.12)'],
+    sememail: ['Sem e-mail', '#6b7c93', 'rgba(20,36,58,.08)'],
+  };
+
+  function adminAcessosHtml(vals) {
+    var linhas = vals.acessosLinhas;
+    var marcados = linhas.filter(function (l) { return l.marcado; });
+    var contaEstado = function (e) { return vals.acessosLinhas.length, (state.acessos || []).length ? null : null; };
+    var filtroBtn = function (chave, label) {
+      var on = vals.acessosFiltro === chave;
+      return '<button type="button" ' + cb(vals.setAcessosFiltro(chave)) + ' style="padding:7px 13px;border-radius:999px;border:1px solid ' + (on ? 'transparent' : 'rgba(20,36,58,.12)') + ';background:' + (on ? '#1B2344' : 'rgba(255,255,255,.8)') + ';color:' + (on ? '#fff' : '#44546a') + ';font-family:inherit;font-size:12px;font-weight:800;cursor:pointer">' + escHtml(label) + '</button>';
+    };
+    var tag = function (estado) {
+      var t = ACESSO_ESTADOS[estado] || ACESSO_ESTADOS.sememail;
+      return '<span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:800;color:' + t[1] + ';background:' + t[2] + '">' + t[0] + '</span>';
+    };
+
+    var feito = vals.acessosFeito
+      ? '<div style="background:rgba(14,122,104,.1);border:1px solid rgba(14,122,104,.3);border-radius:16px;padding:14px 16px;margin-bottom:14px">' +
+        '<div style="font-size:13px;font-weight:800;color:#237a5a">' +
+        (vals.acessosFeito.tipo === 'google' ? 'Acesso liberado para ' + vals.acessosFeito.pessoas.length + ' pessoa(s)' : (vals.acessosFeito.tipo === 'reset' ? 'Senha redefinida' : 'Login criado')) + '</div>' +
+        '<div style="font-size:12px;color:#3f6b5b;margin-top:4px">O sistema não avisa ninguém. Mande a mensagem abaixo.</div>' +
+        '<pre style="white-space:pre-wrap;background:#fff;border:1px solid rgba(20,36,58,.1);border-radius:12px;padding:11px 13px;font-size:11.5px;color:#14243a;margin:10px 0 0;font-family:inherit">' + escHtml(vals.acessosTexto) + '</pre>' +
+        '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
+        '<button type="button" ' + cb(vals.compartilharAcesso) + ' style="display:flex;align-items:center;gap:6px;padding:9px 14px;border:1px solid rgba(20,156,136,.35);border-radius:12px;background:#fff;font-family:inherit;font-size:12.5px;color:#0E7A68;font-weight:800;cursor:pointer">' + whatsappIcon + ' Enviar por WhatsApp</button>' +
+        '<button type="button" ' + cb(vals.copiarAcesso) + ' style="padding:9px 14px;border:1px solid rgba(20,36,58,.12);border-radius:12px;background:#fff;font-family:inherit;font-size:12.5px;color:#44546a;font-weight:700;cursor:pointer">' + (vals.acessosCopiado ? 'Copiado!' : 'Copiar') + '</button>' +
+        '<button type="button" ' + cb(vals.fecharAcessoFeito) + ' style="padding:9px 14px;border:none;background:none;font-family:inherit;font-size:12.5px;color:#6b7c93;font-weight:700;cursor:pointer">Fechar</button>' +
+        '</div></div>'
+      : '';
+
+    var selecao = marcados.length
+      ? '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:rgba(20,156,136,.1);border:1px solid rgba(20,156,136,.3);border-radius:16px;padding:12px 14px;margin-bottom:12px">' +
+        '<div style="font-size:12.5px;font-weight:800;color:#0E7A68">' + marcados.length + ' selecionado(s)</div>' +
+        '<div style="font-size:12px;color:#44546a;flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escHtml(marcados.map(function (m) { return m.nome; }).join(', ')) + '</div>' +
+        '<button type="button" ' + cb(vals.liberarGoogle(marcados)) + (vals.acessosSaving ? ' disabled' : '') + ' style="display:flex;align-items:center;gap:8px;padding:10px 16px;border:none;border-radius:13px;background:linear-gradient(135deg,#16A394,#0E7A68);color:#fff;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer">' +
+        googleIcon + (vals.acessosSaving ? 'Liberando…' : 'Liberar com Google') + '</button>' +
+        '<button type="button" ' + cb(vals.limparMarcadosAcessos) + ' style="border:none;background:none;font-family:inherit;font-size:12px;color:#6b7c93;font-weight:700;cursor:pointer">Limpar</button>' +
+        '</div>'
+      : '';
+
+    var lista = linhas.length
+      ? linhas.map(function (l) {
+        var acao = l.estado === 'sememail'
+          ? '<button type="button" ' + cb(vals.pedirEmail(l.id)) + ' style="padding:9px 14px;border:1px solid rgba(20,36,58,.14);border-radius:12px;background:rgba(255,255,255,.9);font-family:inherit;font-size:12px;font-weight:800;color:#1B2344;cursor:pointer">Preencher e-mail</button>'
+          : (l.estado === 'comacesso'
+            ? '<button type="button" ' + cb(vals.liberarSenha(l)) + ' style="padding:9px 14px;border:1px solid rgba(46,79,199,.25);border-radius:12px;background:rgba(255,255,255,.9);font-family:inherit;font-size:12px;font-weight:800;color:#2E4FC7;cursor:pointer">Resetar senha</button>'
+            : '<button type="button" ' + cb(vals.liberarGoogle([l])) + (vals.acessosSaving ? ' disabled' : '') + ' style="display:flex;align-items:center;gap:7px;padding:9px 14px;border:none;border-radius:12px;background:#1B2344;color:#fff;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer">' + googleIcon + 'Liberar</button>');
+        return '<div class="acesso-linha">' +
+          (l.podeLiberar
+            ? '<input type="checkbox"' + (l.marcado ? ' checked' : '') + ' ' + cb(vals.toggleAcesso(l.id), 'change') + ' aria-label="Selecionar ' + escHtml(l.nome) + '" style="width:18px;height:18px;accent-color:#0E7A68">'
+            : '<span></span>') +
+          '<div style="min-width:0"><div style="font-size:13.5px;font-weight:800;overflow-wrap:anywhere">' + escHtml(l.nome) + '</div>' +
+          '<div style="font-size:11.5px;color:#8a99ab">' + escHtml(l.posicao) + ' · ' + escHtml(l.celula) + '</div></div>' +
+          '<div style="font-size:12.5px;color:#44546a;font-weight:600;overflow-wrap:anywhere;min-width:0">' + (l.email ? escHtml(l.email) : '<span style="color:#A1780F;font-weight:800">falta o e-mail</span>') + '</div>' +
+          '<div>' + tag(l.estado) + (l.ultimoAcesso ? '<div style="font-size:11px;color:#8a99ab;margin-top:3px">entrou em ' + escHtml(l.ultimoAcesso) + '</div>' : '') + '</div>' +
+          '<div style="display:flex;justify-content:flex-end">' + acao + '</div>' +
+          '</div>';
+      }).join('')
+      : '<div style="padding:22px;text-align:center;font-size:13px;color:#7b8aa0">' +
+        (vals.acessosStatus === 'loading' ? 'Carregando os acessos…'
+          : vals.acessosStatus === 'error' ? 'Falta rodar supabase/add_painel_acessos.sql no Supabase.'
+          : 'Ninguém nesse filtro.') + '</div>';
+
+    var body = '' +
+      (vals.acessosErro ? adminBanner('error', vals.acessosErro) : '') +
+      feito +
+      '<div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:14px">' +
+      '<input type="text" id="acessos-busca" value="' + escHtml(vals.acessosBusca) + '" ' + cb(vals.onAcessosBusca, 'input') + ' placeholder="Buscar pessoa ou e-mail…" style="flex:1 1 220px;min-width:0;padding:10px 13px;border-radius:14px;border:1px solid rgba(20,36,58,.12);background:rgba(255,255,255,.85);font-family:inherit;font-size:13px">' +
+      filtroBtn('faltando', 'Falta liberar') + filtroBtn('convidados', 'Convite enviado') + filtroBtn('comacesso', 'Com acesso') + filtroBtn('todos', 'Todos') +
+      (linhas.filter(function (l) { return l.podeLiberar; }).length > 1 ? '<button type="button" ' + cb(vals.marcarTodosAcessos(linhas)) + ' style="border:none;background:none;font-family:inherit;font-size:12px;color:#2E4FC7;font-weight:800;cursor:pointer">Selecionar todos</button>' : '') +
+      '</div>' +
+      selecao +
+      '<div class="acesso-cab"><span></span><div>Pessoa</div><div>E-mail</div><div>Situação</div><div></div></div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px">' + lista + '</div>' +
+      '<div style="display:flex;align-items:center;gap:10px;margin-top:14px;padding:11px 14px;border-radius:14px;background:rgba(46,79,199,.07);border:1px dashed rgba(46,79,199,.28);font-size:12.5px;color:#2E4FC7;font-weight:700">' +
+      'Ninguém é cadastrado de novo aqui: a lista é o cadastro que já existe. Para dar acesso com senha em vez do Google, use "Nova Liderança" na aba Estrutura.' +
+      '</div>' +
+      '<div style="margin-top:12px"><label for="acesso-senha" style="font-size:11.5px;font-weight:800;color:#8a99ab">Senha temporária (para "Resetar senha")</label>' +
+      '<input type="text" id="acesso-senha" placeholder="pelo menos 6 caracteres" style="width:100%;max-width:280px;margin-top:5px;padding:10px 13px;border-radius:13px;border:1px solid rgba(20,36,58,.12);background:rgba(255,255,255,.85);font-family:inherit;font-size:13px;display:block"></div>';
+
+    return adminCard('Acessos', 'Quem já está no cadastro só precisa do e-mail. Marque vários e libere de uma vez.', body);
+  }
+
   function hierarquiaHtml(vals) {
-    var html = '<div style="margin:18px 0 20px;font-size:12.5px;color:#6b7c93">Cadastre novas células e liderança, e defina quem é o discipulador e o obreiro responsável por cada célula. Isso controla o que cada líder vê nos relatórios.</div>';
+    var abaBtn = function (chave, label) {
+      var on = vals.adminAba === chave;
+      return '<button type="button" ' + cb(vals.setAdminAba(chave)) + ' style="padding:10px 18px;border-radius:999px;border:1px solid ' + (on ? 'transparent' : 'rgba(20,36,58,.12)') + ';background:' + (on ? '#1B2344' : 'rgba(255,255,255,.8)') + ';color:' + (on ? '#fff' : '#44546a') + ';font-family:inherit;font-size:13px;font-weight:800;cursor:pointer">' + escHtml(label) + '</button>';
+    };
+    var html = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 16px">' +
+      abaBtn('acessos', 'Acessos') + abaBtn('estrutura', 'Células e liderança') + '</div>';
+
+    if (vals.adminAba === 'acessos') {
+      html += adminSolicitacoesHtml(vals);
+      html += adminAcessosHtml(vals);
+      return html;
+    }
+
+    html += '<div style="margin:0 0 20px;font-size:12.5px;color:#6b7c93">Cadastre novas células e liderança, e defina quem é o discipulador e o obreiro responsável por cada célula. Isso controla o que cada líder vê nos relatórios.</div>';
     html += adminBuscaCadastroHtml(vals);
-    html += adminSolicitacoesHtml(vals);
     html += adminNovaCelulaHtml(vals);
     html += '<div id="admin-nova-lideranca">' + adminNovaLiderancaHtml(vals) + '</div>';
     html += adminResetSenhaHtml(vals);
@@ -7150,6 +7558,7 @@
         doLogin: function (e) { if (e && e.preventDefault) e.preventDefault(); doLogin(); },
         loginComGoogle: function () { loginComGoogle(); },
         irParaCadastroPublico: function () { irParaCadastroPublico(); },
+        irParaLideranca: function () { irParaCadastroPublico(); abrirSolicitacaoLideranca(); },
       });
     } else if (state.profile === null || state.profileStatus === 'loading') {
       html = carregandoHtml();
@@ -7180,10 +7589,12 @@
       });
     } else {
       var vals = computeVals();
-      html = '<div class="app-shell">' +
-        sidebarHtml(vals) +
+      html = '<div class="fundo-vidro" aria-hidden="true"><i></i><i></i><i></i></div>' +
+        '<div class="app-shell">' +
+        railHtml(vals) +
+        '<div class="coluna">' +
+        topbarHtml(vals) +
         '<main class="main-content">' +
-        mobileTopbarHtml(vals) +
         (vals.isHome ? homeHtml(homeVals(vals)) : vals.isRel ? relHtml(relVals(vals)) : pageHeaderHtml(vals)) +
         (vals.isCadastro ? cadastroHtml(vals) : '') +
         (vals.isFreq ? frequenciaHtml(frequenciaVals(vals)) : '') +
@@ -7202,7 +7613,10 @@
         (vals.isMural ? muralHtml(vals) : '') +
         (vals.isEsbocos ? esbocosHtml(vals) : '') +
         (vals.isEncontro ? encontroHtml(vals) : '') +
-        '</main></div>';
+        '</main></div>' +
+        tabbarHtml(vals) +
+        sheetHtml(vals) +
+        '</div>';
     }
     root.innerHTML = html;
     UNCONTROLLED_FIELD_IDS.forEach(function (id) {

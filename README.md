@@ -277,6 +277,31 @@ formulário é simplificado (nome, tipo, célula, nascimento, telefone) e
 sempre grava a pessoa como "Visitante" — o RLS no banco garante isso
 mesmo que alguém tente forçar outro valor.
 
+## O visual e o menu
+
+A tela é de **vidro**: um fundo em degradê com manchas de luz e, por
+cima, painéis translúcidos com desfoque. Onde o navegador não tem
+`backdrop-filter`, o painel continua legível porque a cor já é quase
+opaca. Sobre fundo escuro (o login) o vidro fica mais sólido
+(`.vidro-forte`), para o texto passar no contraste.
+
+**No computador**, o menu é uma faixa de ícones de 96px à esquerda, com
+o nome embaixo de cada um e os destinos em grupos: Visão (Início,
+Relatórios, Oikos IA), Pessoas (Cadastro, Movimentações), Encontros
+(Frequência, Dados da Célula, Trilho, Turmas), Apoio (Palavras do Culto,
+Encontro com Deus, Mural) e Sistema (Administração). O que era rodapé do
+menu antigo virou **barra de contexto** no topo: busca por nome (que
+leva ao Cadastro filtrado), o recorte atual, o botão Novo cadastro, o
+sino dos pedidos de acesso e o botão "…", que abre o painel de conta.
+
+**No celular**, a faixa some e aparece uma barra de abas embaixo:
+Início, Pessoas, o botão central de lançar presença, Relatórios e
+"Mais". O "Mais" abre o mesmo painel, com todos os destinos, a conta, o
+"Sair", a sincronização e o nome da igreja.
+
+Um destino novo entra em `destinosMenu()` (app.js) e aparece sozinho nos
+três lugares.
+
 ## Sem login, só a tela de entrada
 
 Quem abre o endereço do sistema vê **a tela de login**, e nada mais. Não
@@ -401,6 +426,28 @@ Na aba **Administração** (só acesso total):
     um campo separado, é só "quem tem posição Líder está com essa célula".
   - Tem a opção de já criar o **login** da pessoa (e-mail + senha
     inicial) na mesma tela, em vez de convidar depois pelo painel.
+
+### Acessos (Administração)
+
+Administração abre em duas abas: **Acessos** e **Células e liderança**.
+
+A aba Acessos lista quem é liderança ou já tem e-mail no cadastro, com a
+situação de cada um: **Com acesso**, **Convite enviado**, **Sem acesso**
+ou **Sem e-mail**. A partir dela o administrador:
+
+- **Libera com Google** em um clique — grava o convite em
+  `member_invites`; quando a pessoa entra com o Google daquele e-mail,
+  o vínculo acontece sozinho.
+- **Libera vários de uma vez**: marca as caixas e usa "Liberar com
+  Google". A mensagem pronta sai com a lista de nomes e e-mails.
+- **Reseta a senha** de quem entra com e-mail (usa a Edge Function
+  `admin-create-user`, ação `reset`), com a senha temporária digitada no
+  campo embaixo da lista.
+- **Preenche o e-mail** de quem está sem: o botão abre a ficha da pessoa.
+
+Ninguém é recadastrado aqui: a lista é o cadastro que já existe. Quem
+precisa de login com senha desde o começo continua sendo criado em
+"Nova Liderança", na aba Células e liderança.
 
 ### Reset de senha (Administração)
 
@@ -595,6 +642,7 @@ sistema.
    - Rode [`supabase/add_frequencia_separada.sql`](supabase/add_frequencia_separada.sql) uma vez, depois do `add_frequencia.sql` — separa o lançamento do culto do lançamento da célula (cada um com a sua data), já que as duas coisas acontecem em dias diferentes. Nenhuma presença já lançada é apagada.
    - Rode [`supabase/add_email_membro.sql`](supabase/add_email_membro.sql) uma vez — cria a coluna `email` em members (contato opcional do cadastro, não é login).
    - Rode [`supabase/preencher_email_membros.sql`](supabase/preencher_email_membros.sql) uma vez, logo depois — copia para o cadastro o e-mail de quem o sistema já conhece (login em auth.users, convite em member_invites, pedido aprovado em solicitacoes_lideranca). Não sobrescreve e-mail digitado na ficha, e rodar de novo não muda nada.
+   - Rode [`supabase/add_painel_acessos.sql`](supabase/add_painel_acessos.sql) uma vez — cria `acessos_da_rede()`, que diz quem tem login, quem foi convidado e quando entrou. É o que alimenta Administração → Acessos.
    - Rode [`supabase/add_troca_senha_primeiro_acesso.sql`](supabase/add_troca_senha_primeiro_acesso.sql) uma vez — cria `profiles.senha_trocada` e marca quem já usa o sistema como resolvido; só os logins criados daqui para frente passam pela tela de criar a própria senha (veja "Troca de senha no primeiro acesso").
    - Rode [`supabase/add_relatorios_acesso.sql`](supabase/add_relatorios_acesso.sql) uma vez, depois do `add_rede_conjuge.sql` — Pastor de Rede deixa de ter acesso total (passa a ver as redes que acompanha, como o Obreiro), a supervisão de discipuladores passa a contar no acesso, e cria `minhas_celulas()`, usada pelo Relatórios. Antes, rode a consulta de conferência que está no fim do arquivo para ver o que cada Pastor de Rede vai passar a enxergar.
    - Rode [`supabase/add_ver_lideranca_sem_celula.sql`](supabase/add_ver_lideranca_sem_celula.sql) uma vez, depois do `add_relatorios_acesso.sql` — Discipulador, Obreiro, Pastor de Rede e Pastor não têm célula, então ninguém além de acesso total os via em **Cadastro de Membros** (mesmo a si próprio), nem o histórico ou a presença de culto deles. Agora cada um vê, nessa tela, a si mesmo e quem está diretamente acima dele na rede — Líder vê o discipulador e o obreiro da própria célula, Discipulador vê o obreiro/pastor de rede acima dele, e assim por diante; acesso total continua vendo todo mundo. Já rodou esse arquivo antes de 2026-11-09? Rode de novo — ele ganhou a parte de histórico/presença de culto depois (é seguro rodar de novo, não duplica nada).
