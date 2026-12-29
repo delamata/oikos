@@ -305,7 +305,8 @@ Quem é da rede entra na conta mesmo sem célula. São dois casos:
 Numa célula só, não: ali o recorte é a célula, e só quem está nela conta.
 
 Nos Relatórios, o gráfico de entradas e saídas ganha uma barra
-"Sem célula" quando houve movimentação por lá. No Início, a lista de
+**Discipuladores / Obreiros** quando houve movimentação de quem está no
+recorte sem célula própria. No Início, a lista de
 células mostra só as células: quem não tem uma conta nos quadros de cima,
 mas não ganha cartão próprio, então a soma dos cartões pode ficar abaixo
 do total de pessoas ativas.

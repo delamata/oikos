@@ -5182,6 +5182,17 @@
     return txt.length > max ? txt.slice(0, max - 1) + '…' : txt;
   }
 
+  // Rótulo do eixo que não cabe numa linha: quebra em duas, de preferência
+  // na barra ("Discipuladores / Obreiros"), senão no último espaço.
+  function relDuasLinhas(txt, max) {
+    txt = String(txt || '').trim();
+    if (txt.length <= max) return [txt];
+    var barra = txt.indexOf(' / ');
+    var corte = barra > 0 && barra <= max ? barra : txt.lastIndexOf(' ', max);
+    if (corte < 4) return [relCorta(txt, max)];
+    return [txt.slice(0, corte).trim(), relCorta(txt.slice(corte).trim(), max)];
+  }
+
   // Chaves 'AAAA-MM' dos últimos n meses (o atual incluído), recuados
   // `offset` meses — offset = n dá o período anterior, para comparar.
   function relMeses(n, offset) {
@@ -5498,10 +5509,11 @@
         return r;
       }).concat((function () {
         // Quem está no recorte mas fora de qualquer célula também entra —
-        // só aparece quando houve alguma movimentação, para não poluir.
+        // é a liderança que responde pela rede. Só aparece quando houve
+        // alguma movimentação, para não poluir.
         var r = movPor(noPeriodo, function (x) { return !x; });
         if (!r.entraram && !r.sairam && !r.perdidos) return [];
-        r.rotulo = 'Sem célula'; r.tip = 'Sem célula definida';
+        r.rotulo = 'Discipuladores / Obreiros'; r.tip = 'Discipuladores e obreiros, sem célula própria';
         return [r];
       })());
 
@@ -5674,7 +5686,11 @@
     linhas.forEach(function (r, i) {
       var yy = T + i * rowH, y0 = yy + 8;
       var saldo = r.entraram - r.sairam - r.perdidos;
-      corpo += relTexto(L - 12, yy + 23, relCorta(r.rotulo, 18), { anchor: 'end', size: 13, weight: 700, cor: REL_COR.tinta });
+      var rot = relDuasLinhas(r.rotulo, 18);
+      corpo += rot.length === 1
+        ? relTexto(L - 12, yy + 23, rot[0], { anchor: 'end', size: 13, weight: 700, cor: REL_COR.tinta })
+        : relTexto(L - 12, yy + 17, rot[0], { anchor: 'end', size: 12, weight: 700, cor: REL_COR.tinta }) +
+          relTexto(L - 12, yy + 30, rot[1], { anchor: 'end', size: 12, weight: 700, cor: REL_COR.tinta });
       if (r.sairam) corpo += '<rect x="' + (cx - r.sairam * unit) + '" y="' + y0 + '" width="' + Math.max(1, r.sairam * unit - 1) + '" height="22" rx="3" fill="' + REL_COR.saiu + '"></rect>';
       if (r.perdidos) corpo += '<rect x="' + (cx - (r.sairam + r.perdidos) * unit) + '" y="' + y0 + '" width="' + Math.max(1, r.perdidos * unit - (r.sairam ? 2 : 1)) + '" height="22" rx="3" fill="' + REL_COR.perdido + '"></rect>';
       if (r.sairam + r.perdidos) corpo += relTexto(cx - (r.sairam + r.perdidos) * unit - 6, yy + 23, r.sairam + r.perdidos, { anchor: 'end', size: 13, weight: 800, cor: REL_COR.tinta });
