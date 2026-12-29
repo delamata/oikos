@@ -7,7 +7,7 @@ dados + autenticação).
 
 ## Abas
 
-- **Início** — tela que abre ao entrar: um resumo da rede de quem está logado (pessoas ativas, células, líderes, KPIs de Total de Membros (com a quebra por adultos, jovens e kids)/Frequentadores/Visitantes/Jovens/Kids, Batismo e Encontro, composição por posição, estado civil, um cartão por célula e os aniversariantes do mês). O recorte depende de quem entra:
+- **Início** — tela que abre ao entrar: um resumo da rede de quem está logado (pessoas ativas, células, líderes, os seis quadros — Membros/Frequentadores/Visitantes por situação e Adultos/Jovens/Kids por faixa, cada trio somando o total —, Batismo e Encontro, composição por posição, estado civil, um cartão por célula e os aniversariantes do mês). O recorte depende de quem entra:
   - **Admin e Pastor** veem toda a rede e podem filtrar por **Obreiro** e por **Discipulador** (o filtro de discipulador só lista quem está sob o obreiro escolhido). Os filtros seguem a regra do casal: escolher a Simone mostra as células em que o André é o discipulador, e vice-versa; nos cartões o casal aparece junto ("André & Simone"). Veem também a **Rede por discipulador** — clicar num nome filtra por ele.
   - **Discipulador** vê só as células em que é o discipulador responsável; **Obreiro e Pastor de Rede**, as células em que são o obreiro responsável e as dos discipuladores que supervisionam; **Líder** e demais, a própria célula. Isso vem da tabela de Administração — se ninguém definiu a hierarquia, a tela avisa em vez de mostrar números vazios.
   - Clicar num cartão de célula abre o Cadastro de Membros já filtrado por ela.
@@ -84,10 +84,29 @@ daquela rede** (uma faixa no topo diz em qual, com "Ver a igreja toda"
 para sair), e lá o filtro de célula só oferece as células da rede. Só
 com "Todos" nos dois filtros é que o Cadastro abre com a igreja inteira.
 
-Na tela **Cadastro de Membros**, clicar
-num dos seis quadros do topo — Total de Membros, Total de Adultos,
-Frequentadores Assíduos, Visitantes, Jovens, Kids e Juvenis — filtra as
-listas, as tabelas e os gráficos abaixo por aquele grupo. O quadro
+### Os seis quadros
+
+Os quadros do Início e do Cadastro são **duas leituras do mesmo grupo de
+pessoas**, e cada leitura soma o total de pessoas ativas do recorte:
+
+| Por situação | Por faixa |
+| --- | --- |
+| Total de Membros (liderança inclusa) | Total de Adultos |
+| Frequentadores Assíduos | Jovens |
+| Visitantes | Kids e Juvenis |
+
+Ninguém entra em dois quadros da mesma leitura nem fica de fora, e o
+subtítulo de cada quadro é a composição dele pela outra leitura — um
+quadro de situação se abre por faixa ("12 adultos · 4 jovens · 7
+kids/juvenis") e um de faixa se abre por situação ("12 membros · 3 FAs ·
+5 visitantes"). Somar o subtítulo dá sempre o número do quadro.
+
+A conta sai de uma função só, `kpisDe()`, usada pelas duas telas — antes
+cada uma calculava do seu jeito e elas divergiam. A regra de cada quadro
+é o mesmo `GRUPOS_KPI` que o clique usa para filtrar, então o número do
+quadro e o tamanho da lista filtrada são sempre iguais.
+
+Clicar num dos seis quadros filtra as listas, as tabelas e os gráficos abaixo por aquele grupo. O quadro
 escolhido fica destacado, uma faixa mostra quantas pessoas ficaram na
 seleção, e clicar de novo no mesmo quadro (ou em "Ver todos", ou em
 "Limpar") volta a mostrar todo mundo. Os números dos quadros **não**

@@ -51,6 +51,18 @@
     return partes.length ? partes.join(' · ') : 'ninguém na seleção';
   }
 
+  // "124 membros · 17 FAs · 46 visitantes" — o avesso do tipoResumo.
+  function situacaoResumo(pessoas) {
+    var m = filtraGrupo(pessoas, 'principal').length;
+    var f = filtraGrupo(pessoas, 'fa').length;
+    var v = filtraGrupo(pessoas, 'visit').length;
+    var partes = [];
+    if (m) partes.push(m + (m === 1 ? ' membro' : ' membros'));
+    if (f) partes.push(f + (f === 1 ? ' FA' : ' FAs'));
+    if (v) partes.push(v + (v === 1 ? ' visitante' : ' visitantes'));
+    return partes.length ? partes.join(' · ') : 'ninguém na seleção';
+  }
+
   function tipoFilterOptions(atual) {
     return opt('', 'Todos os tipos', atual === '') + TIPO_OPTIONS.map(function (o) { return opt(o.v, o.label, atual === o.v); }).join('');
   }
@@ -85,19 +97,17 @@
     return ['Visitante', 'Frequentador Assíduo', 'Membro'].indexOf(p.posicao) < 0 ? p.posicao : '';
   }
 
-  // Grupos dos quadros de indicadores: clicar num quadro filtra a lista e
-  // os gráficos abaixo dele. Cada grupo repete a conta do próprio quadro.
+  // Os seis quadros são duas leituras do mesmo grupo de pessoas, e cada
+  // leitura soma o total de pessoas ativas do recorte:
+  //   por situação — membros (liderança inclusa) + frequentadores + visitantes
+  //   por faixa     — adultos + jovens + kids e juvenis
+  // Ninguém entra em dois quadros da mesma leitura nem fica de fora.
+  // Clicar num quadro filtra a lista e os gráficos pela mesma conta.
   var GRUPOS_KPI = {
-    principal: {
-      label: 'Total de Membros — Adultos e Kids',
-      testa: function (p) {
-        return (POSICOES_REDE.indexOf(p.posicao) >= 0 && p.tipo === 'Adultos')
-          || p.tipo === 'Kids e Juvenis' || p.posicao === 'Frequentador Assíduo';
-      },
-    },
-    adultos: { label: 'Total de Adultos', testa: function (p) { return POSICOES_REDE.indexOf(p.posicao) >= 0 && p.tipo === 'Adultos'; } },
+    principal: { label: 'Total de Membros', testa: function (p) { return POSICOES_REDE.indexOf(p.posicao) >= 0; } },
     fa: { label: 'Frequentadores Assíduos', testa: function (p) { return p.posicao === 'Frequentador Assíduo'; } },
     visit: { label: 'Visitantes', testa: function (p) { return p.posicao === 'Visitante'; } },
+    adultos: { label: 'Total de Adultos', testa: function (p) { return p.tipo === 'Adultos'; } },
     jovens: { label: 'Jovens', testa: function (p) { return p.tipo === 'Jovens'; } },
     kids: { label: 'Kids e Juvenis', testa: function (p) { return p.tipo === 'Kids e Juvenis'; } },
   };
@@ -105,6 +115,23 @@
   function filtraGrupo(pessoas, grupo) {
     var g = GRUPOS_KPI[grupo];
     return g ? pessoas.filter(g.testa) : pessoas;
+  }
+
+  // Uma conta só para o Início e para o Cadastro: as duas telas mostram os
+  // mesmos quadros, e já divergiram por calcularem cada uma do seu jeito.
+  // O quadro de uma leitura é detalhado pela outra.
+  function kpisDe(pessoas) {
+    var g = function (chave) { return filtraGrupo(pessoas, chave); };
+    var membros = g('principal'), fa = g('fa'), visit = g('visit');
+    var adultos = g('adultos'), jovens = g('jovens'), kids = g('kids');
+    return {
+      principal: { valor: membros.length, sub: tipoResumo(membros) },
+      fa: { valor: fa.length, sub: tipoResumo(fa) },
+      visit: { valor: visit.length, sub: tipoResumo(visit) },
+      adultos: { valor: adultos.length, sub: situacaoResumo(adultos) },
+      jovens: { valor: jovens.length, sub: situacaoResumo(jovens) },
+      kids: { valor: kids.length, sub: situacaoResumo(kids) },
+    };
   }
 
   function posicaoOptions() {
@@ -2795,8 +2822,6 @@
 
     var total = filtered.length;
     var pct = function (n) { return total ? Math.round(n / total * 100) : 0; };
-    var kids = contaTipo(filtered, 'Kids e Juvenis');
-    var jovens = contaTipo(filtered, 'Jovens');
     var batN = filtered.filter(function (p) { return p.batizado === 'Sim'; }).length;
     var encN = filtered.filter(function (p) { return p.encontro === 'Sim'; }).length;
     var lideranca = filtered.filter(function (p) { return POSICOES_LIDERANCA.indexOf(p.posicao) >= 0; }).length;
@@ -2805,27 +2830,11 @@
     var membrosRede = pessoasRede.length;
     var batPct = pct(batN), encPct = pct(encN);
 
-    // "Total" = todo mundo na seleção menos os visitantes; estes têm o
-    // próprio quadro "Visitantes".
-    var naoVisitante = filtered.filter(function (p) { return p.posicao !== 'Visitante'; });
-    var visitantesFiltrados = filtered.filter(function (p) { return p.posicao === 'Visitante'; });
-    var faFiltrados = filtered.filter(function (p) { return p.posicao === 'Frequentador Assíduo'; });
-
     var k = {
-      total: naoVisitante.length,
-      adultosKidsLabel: tipoResumo(naoVisitante),
-      totalVisitantes: visitantesFiltrados.length,
-      visitantesLabel: tipoResumo(visitantesFiltrados),
-      totalFA: faFiltrados.length,
-      faLabel: tipoResumo(faFiltrados),
-      totalKids: kids,
-      totalJovens: jovens,
       batPct: batPct, batLabel: batN + ' de ' + total + ' pessoas',
       encPct: encPct, encLabel: encN + ' de ' + total + ' pessoas',
       lideranca: lideranca, potenciais: potenciais, membrosRede: membrosRede,
-      membrosRedeLabel: tipoResumo(pessoasRede),
-      adultosMembros: contaTipo(pessoasRede, 'Adultos'),
-      principal: totalPrincipal(filtered, contaTipo(pessoasRede, 'Adultos'), kids, faFiltrados.length),
+      quadros: kpisDe(filtered),
       faltamBat: filtered.filter(function (p) { return p.batizado === 'Não'; }).length,
       faltamEnc: filtered.filter(function (p) { return p.encontro === 'Não'; }).length,
       batAtivo: f.batizado === 'Não', encAtivo: f.encontro === 'Não',
@@ -3827,14 +3836,7 @@
         '<button type="button" ' + cb(vals.limparRede) + '>Ver a igreja toda</button></div>';
     }
     var kpiOpts = function (g) { return { onClick: vals.onGrupo(g), ativo: vals.grupoAtivo === g }; };
-    html += '<div class="home-kpis" style="margin:0 0 16px">' +
-      homeKpi('rede', vals.k.principal.valor, 'Total de Membros - Adultos e Kids', vals.k.principal.sub, kpiOpts('principal')) +
-      homeKpi('adultos', vals.k.adultosMembros, 'Total de Adultos', 'membros adultos', kpiOpts('adultos')) +
-      homeKpi('fa', vals.k.totalFA, 'Frequentadores Assíduos', vals.k.faLabel, kpiOpts('fa')) +
-      homeKpi('visit', vals.k.totalVisitantes, 'Visitantes', vals.k.visitantesLabel, kpiOpts('visit')) +
-      homeKpi('jovens', vals.k.totalJovens, 'Jovens', 'jovens na seleção', kpiOpts('jovens')) +
-      homeKpi('kids', vals.k.totalKids, 'Kids e Juvenis', 'Kids e Juvenis na seleção', kpiOpts('kids')) +
-      '</div>' +
+    html += kpisHtml(vals.k.quadros, kpiOpts) +
       (vals.grupoAtivo
         ? '<div class="kpi-filtro-aviso">Mostrando só <b>' + escHtml(vals.grupoLabel) + '</b> — ' + vals.totalFiltrado + (vals.totalFiltrado === 1 ? ' pessoa' : ' pessoas') +
           '<button type="button" ' + cb(vals.onGrupo(vals.grupoAtivo)) + '>Ver todos</button></div>'
@@ -4144,11 +4146,6 @@
 
     var pessoasRede = pessoas.filter(function (p) { return POSICOES_REDE.indexOf(p.posicao) >= 0; });
     var membrosRede = pessoasRede.length;
-    var naoVisit = pessoas.filter(function (p) { return p.posicao !== 'Visitante'; });
-    var fa = pessoas.filter(function (p) { return p.posicao === 'Frequentador Assíduo'; });
-    var visit = pessoas.filter(function (p) { return p.posicao === 'Visitante'; });
-    var kids = contaTipo(pessoas, 'Kids e Juvenis');
-    var jovens = contaTipo(pessoas, 'Jovens');
     var batN = conta(function (p) { return p.batizado === 'Sim'; });
     var encN = conta(function (p) { return p.encontro === 'Sim'; });
     var lideres = conta(function (p) { return p.posicao === 'Líder'; });
@@ -4254,14 +4251,7 @@
       carregando: !todos.length && state.membersStatus !== 'ok' && state.membersStatus !== 'error',
       semRede: !!celulas && !celulas.length,
       total: total, nCelulas: listaCelulas.length, lideres: lideres,
-      kpis: {
-        membrosRede: membrosRede, membrosRedeSub: tipoResumo(pessoasRede),
-        adultosMembros: contaTipo(pessoasRede, 'Adultos'),
-        principal: totalPrincipal(pessoas, contaTipo(pessoasRede, 'Adultos'), kids, fa.length),
-        fa: fa.length, faSub: tipoResumo(fa),
-        visit: visit.length, visitSub: tipoResumo(visit),
-        kids: kids, jovens: jovens, naoVisit: naoVisit.length,
-      },
+      kpis: kpisDe(pessoas),
       batPct: pct(batN, total), faltamBat: total - batN,
       encPct: pct(encN, total), faltamEnc: total - encN,
       posicoes: posicoes, civil: civil, cells: cells,
@@ -4322,16 +4312,23 @@
       miolo + '</button>';
   }
 
-  // Primeiro quadro: soma de Adultos (só membros) + Kids e Juvenis + FAs,
-  // com a conta aberta embaixo.
-  // "adultos" (tipo Adultos), "kids" (tipo Kids e Juvenis) e "fas"
-  // (posição Frequentador Assíduo) não são mutuamente exclusivos — um
-  // Kids e Juvenis também pode estar marcado como Frequentador Assíduo.
-  // Somar os três conta essa pessoa duas vezes; o valor do quadro usa o
-  // mesmo teste do clique (GRUPOS_KPI.principal), que conta cada um uma
-  // vez só. O detalhamento abaixo do número continua mostrando os três.
-  function totalPrincipal(pessoas, adultos, kids, fas) {
-    return { valor: filtraGrupo(pessoas, 'principal').length, sub: adultos + ' adultos · ' + kids + ' kids/juvenis · ' + fas + ' FAs' };
+  // A fileira de quadros (ver kpisDe): primeiro a leitura por situação,
+  // depois a leitura por faixa. Cada trio soma o total de pessoas ativas,
+  // e cada quadro é detalhado pela outra leitura.
+  var QUADROS_KPI = [
+    { chave: 'principal', icone: 'rede', label: 'Total de Membros' },
+    { chave: 'fa', icone: 'fa', label: 'Frequentadores Assíduos' },
+    { chave: 'visit', icone: 'visit', label: 'Visitantes' },
+    { chave: 'adultos', icone: 'adultos', label: 'Total de Adultos' },
+    { chave: 'jovens', icone: 'jovens', label: 'Jovens' },
+    { chave: 'kids', icone: 'kids', label: 'Kids e Juvenis' },
+  ];
+
+  function kpisHtml(kpis, kpiOpts) {
+    return '<div class="home-kpis">' + QUADROS_KPI.map(function (q) {
+      var k = kpis[q.chave];
+      return homeKpi(q.icone, k.valor, q.label, k.sub, kpiOpts(q.chave));
+    }).join('') + '</div>';
   }
 
   // `opts.onClick` transforma o anel num botão que filtra quem falta
@@ -4407,14 +4404,7 @@
     // Clicar num quadro abre o Cadastro de Membros já filtrado por ele,
     // como já acontece ao clicar num cartão de célula.
     var kpiOpts = function (g) { return { onClick: v.abrirGrupo(g) }; };
-    html += '<div class="home-kpis">' +
-      homeKpi('rede', v.kpis.principal.valor, 'Total de Membros - Adultos e Kids', v.kpis.principal.sub, kpiOpts('principal')) +
-      homeKpi('adultos', v.kpis.adultosMembros, 'Total de Adultos', 'membros adultos', kpiOpts('adultos')) +
-      homeKpi('fa', v.kpis.fa, 'Frequentadores Assíduos', v.kpis.faSub, kpiOpts('fa')) +
-      homeKpi('visit', v.kpis.visit, 'Visitantes', v.kpis.visitSub, kpiOpts('visit')) +
-      homeKpi('jovens', v.kpis.jovens, 'Jovens', 'jovens no recorte', kpiOpts('jovens')) +
-      homeKpi('kids', v.kpis.kids, 'Kids e Juvenis', 'Kids e Juvenis no recorte', kpiOpts('kids')) +
-      '</div>';
+    html += kpisHtml(v.kpis, kpiOpts);
 
     html += '<div class="home-grid3">' +
       '<div class="home-card">' +
