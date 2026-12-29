@@ -3820,8 +3820,10 @@
 
     // KPI row
     if (vals.rede) {
-      html += '<div class="kpi-filtro-aviso" style="margin:0 0 16px">Dentro da <b>' + escHtml(vals.rede.label) + '</b> — ' +
-        vals.rede.celulas.length + (vals.rede.celulas.length === 1 ? ' célula' : ' células') +
+      var nCel = vals.rede.celulas.length;
+      html += '<div class="kpi-filtro-aviso" style="margin:0 0 16px">' +
+        (nCel ? 'Dentro da <b>' + escHtml(vals.rede.label) + '</b> — ' + nCel + (nCel === 1 ? ' célula' : ' células')
+          : 'Mostrando <b>' + escHtml(vals.rede.label) + '</b>') +
         '<button type="button" ' + cb(vals.limparRede) + '>Ver a igreja toda</button></div>';
     }
     var kpiOpts = function (g) { return { onClick: vals.onGrupo(g), ativo: vals.grupoAtivo === g }; };
@@ -4106,6 +4108,7 @@
       if (daRede.length) {
         celulas = daRede.map(function (h) { return h.celula; });
         if (meu.celula && celulas.indexOf(meu.celula) < 0) celulas.push(meu.celula);
+        pessoaIdsRecorte = casal.slice();
         var viaConjuge = daRede.some(function (h) { return !(h.discipulador_id === meu.id || h.obreiro_id === meu.id); });
         var discipula = daRede.some(function (h) { return doCasal(h.discipulador_id); });
         escopoTitulo = 'Sua rede';
@@ -4113,9 +4116,11 @@
       } else if (state.minhasCelulas && state.minhasCelulas.length > 1) {
         // Rede que só chega pelo "Supervisor" do discipulador.
         celulas = state.minhasCelulas.slice();
+        pessoaIdsRecorte = casal.slice();
         escopoTitulo = 'Sua rede'; escopoSub = 'Células sob sua supervisão';
       } else if (['Discipulador', 'Obreiro', 'Pastor de Rede'].indexOf(meu.posicao) >= 0) {
         celulas = [];
+        pessoaIdsRecorte = casal.slice();
         escopoTitulo = 'Sua rede'; escopoSub = 'Nenhuma célula vinculada';
       } else if (meu.celula) {
         celulas = [meu.celula];
@@ -4127,7 +4132,13 @@
     var listaCelulas = celulas
       ? ordemCelulas.filter(function (c) { return celulas.indexOf(c) >= 0; }).concat(celulas.filter(function (c) { return ordemCelulas.indexOf(c) < 0; }))
       : ordemCelulas;
-    var pessoas = celulas ? ativos.filter(function (p) { return celulas.indexOf(p.celula) >= 0; }) : ativos;
+    // O discipulador/obreiro do recorte costuma não ter célula própria, mas
+    // faz parte da rede que ele carrega — entra pelo id, como no Cadastro
+    // (ver computeVals), senão os dois quadros mostram totais diferentes.
+    var idsRecorte = pessoaIdsRecorte || [];
+    var pessoas = celulas
+      ? ativos.filter(function (p) { return celulas.indexOf(p.celula) >= 0 || idsRecorte.indexOf(p.id) >= 0; })
+      : ativos;
     var total = pessoas.length;
     var conta = function (fn) { return pessoas.filter(fn).length; };
 
@@ -4177,6 +4188,29 @@
         onClick: function () { abrirCadastroDaCelula(c); },
       };
     });
+
+    // Quem está no recorte sem célula nenhuma (pastores, obreiros e cadastros
+    // ainda sem turma) entra nos quadros acima, então precisa aparecer aqui
+    // também — senão a soma das células não fecha com o total.
+    var semCelula = pessoas.filter(function (p) { return !p.celula; });
+    if (semCelula.length) {
+      var qtdSem = function (pos) { return semCelula.filter(function (p) { return p.posicao === pos; }).length; };
+      var mS = qtdSem('Membro'), fS = qtdSem('Frequentador Assíduo'), vS = qtdSem('Visitante');
+      var idsSemCelula = semCelula.map(function (p) { return p.id; });
+      cells.push({
+        label: 'Sem célula', n: semCelula.length, semCelula: true,
+        sub: 'Contam nos quadros acima · clique para ver quem é',
+        lideres: '', discipulador: '',
+        batPct: pct(semCelula.filter(function (p) { return p.batizado === 'Sim'; }).length, semCelula.length),
+        segs: [
+          { n: mS, color: '#1B2344', label: 'membros' },
+          { n: semCelula.length - mS - fS - vS, color: '#5B8FE0', label: 'liderança' },
+          { n: fS, color: '#149C88', label: 'FA' },
+          { n: vS, color: '#8A63C9', label: 'visit.' },
+        ].filter(function (s) { return s.n; }).map(function (s) { return Object.assign(s, { w: pct(s.n, semCelula.length) + '%' }); }),
+        onClick: function () { abrirCadastroComFiltro({}, { label: 'Sem célula', celulas: [], pessoaIds: idsSemCelula }); },
+      });
+    }
 
     // Pastor/Admin: quanto cada discipulador carrega (clique filtra por ele).
     var porDiscipulador = [];
@@ -4444,7 +4478,7 @@
         return '<button class="home-card home-cell" ' + cb(c.onClick) + '>' +
           '<div class="home-cell-head">' +
           '<div style="min-width:0"><div class="home-cell-name">' + escHtml(c.label) + '</div>' +
-          '<div class="home-card-sub">' + (c.lideres ? 'Líder: ' + escHtml(c.lideres) : 'Sem líder cadastrado') + '</div></div>' +
+          '<div class="home-card-sub">' + (c.sub ? escHtml(c.sub) : (c.lideres ? 'Líder: ' + escHtml(c.lideres) : 'Sem líder cadastrado')) + '</div></div>' +
           '<div style="text-align:right"><div class="home-cell-total">' + c.n + '</div><div class="home-muted" style="font-size:11px">' + (c.n === 1 ? 'pessoa' : 'pessoas') + '</div></div>' +
           '</div>' +
           '<div class="home-stack" style="margin-top:14px;height:8px">' + c.segs.map(function (s) {
@@ -5292,7 +5326,23 @@
     var doDisc = disc ? base.filter(function (c) { return hierDe(c).discipulador_id === disc; }) : base;
     var cel = f.celula && doDisc.indexOf(f.celula) >= 0 ? f.celula : '';
     var celulas = cel ? [cel] : doDisc;
-    return { base: base, discIds: discIds, disc: disc, doDisc: doDisc, cel: cel, celulas: celulas, unica: celulas.length === 1 ? celulas[0] : '' };
+    // Ninguém fica fora da conta. Na igreja inteira, quem ainda não tem
+    // célula também é gente da igreja (`todaIgreja`). Num recorte de rede,
+    // entra quem responde por ela, que costuma não ter célula própria — a
+    // mesma regra do Início e do Cadastro. Numa célula só, não: ali o
+    // recorte é a célula, não a rede.
+    var todaIgreja = souFull && !disc && !cel;
+    var pessoaIds = [];
+    if (!cel) {
+      (souFull ? [disc] : [meuMemberId(), state.meuConjugeId]).filter(Boolean).forEach(function (id) {
+        var m = memberById(id);
+        [id, m && m.conjuge_id].filter(Boolean).forEach(function (x) { if (pessoaIds.indexOf(x) < 0) pessoaIds.push(x); });
+      });
+    }
+    return {
+      base: base, discIds: discIds, disc: disc, doDisc: doDisc, cel: cel, celulas: celulas,
+      pessoaIds: pessoaIds, todaIgreja: todaIgreja, unica: celulas.length === 1 ? celulas[0] : '',
+    };
   }
 
   function relNivel(souFull, esc) {
@@ -5306,6 +5356,13 @@
   // ---- Números do relatório ----
   function relDados(esc, n) {
     var naCel = function (c) { return !!c && esc.celulas.indexOf(c) >= 0; };
+    // Quem entra na conta (ver relEscopo): a célula dela está no recorte;
+    // ou é a igreja inteira e a pessoa ainda não tem célula; ou é quem
+    // responde pela rede, que costuma não ter célula própria.
+    var celConta = function (cel, memberId) {
+      return naCel(cel) || (esc.todaIgreja && !cel) || (!!memberId && esc.pessoaIds.indexOf(memberId) >= 0);
+    };
+    var noRecorte = function (p, cel) { return celConta(cel === undefined ? p.celula : cel, p.id); };
     var meses = relMeses(n, 0), antes = relMeses(n, n);
     var mesDe = function (iso) { return String(iso || '').slice(0, 7); };
     var noPeriodo = function (iso) { return meses.indexOf(mesDe(iso)) >= 0; };
@@ -5333,14 +5390,14 @@
     var importacao = relDiasImportacao(todos);
     var novos = todos.filter(function (p) {
       var dia = String(p.created_at || '').slice(0, 10);
-      return dia && !importacao[dia] && naCel(p.celula);
+      return dia && !importacao[dia] && noRecorte(p);
     }).map(function (p) { return { id: p.id, celula: p.celula, data: String(p.created_at).slice(0, 10) }; });
 
     // Movimentações no recorte (uma mudança de célula conta nas duas pontas).
     var movs = (state.relMovs || []).filter(function (m) {
       var cel = m.members && m.members.celula;
       if (m.campo === 'celula') return naCel(m.valor_anterior) || naCel(m.valor_novo);
-      return naCel(cel);
+      return celConta(cel, m.member_id);
     });
     var unicos = function (lista, chave) {
       var vistos = {};
@@ -5409,7 +5466,7 @@
           else if (m.campo === 'celula') cel = m.valor_anterior;
           else if (m.campo === 'situacao_saida') sit = m.valor_anterior || 'ativo';
         });
-        if (sit !== 'ativo' || !naCel(cel)) return;
+        if (sit !== 'ativo' || !noRecorte(p, cel)) return;
         var chaveSt = st === 'Membro' ? 'membro' : st === 'Frequentador Assíduo' ? 'fa' : 'visit';
         if (p.tipo === 'Kids e Juvenis') {
           r.kids++;
@@ -5423,7 +5480,7 @@
     var crescimento = meses.map(totaisNoFimDe);
 
     // Jornada: foto de hoje de quem está ativo no recorte.
-    var ativos = todos.filter(function (p) { return p.active !== false && naCel(p.celula); });
+    var ativos = todos.filter(function (p) { return p.active !== false && noRecorte(p); });
     var jornada = [
       ['Pessoas na rede', ativos.length],
       ['Frequentadores e membros', ativos.filter(function (p) { var s = statusDeMembro(p); return s === 'Frequentador Assíduo' || s === 'Membro'; }).length],
@@ -5462,7 +5519,14 @@
         var r = movPor(noPeriodo, function (x) { return x === c; });
         r.rotulo = celulaLabel(c); r.tip = celulaLabel(c);
         return r;
-      });
+      }).concat((function () {
+        // Quem está no recorte mas fora de qualquer célula também entra —
+        // só aparece quando houve alguma movimentação, para não poluir.
+        var r = movPor(noPeriodo, function (x) { return !x; });
+        if (!r.entraram && !r.sairam && !r.perdidos) return [];
+        r.rotulo = 'Sem célula'; r.tip = 'Sem célula definida';
+        return [r];
+      })());
 
     var perdidosLista = perdidos.filter(function (m) { return noPeriodo(m.data); }).map(function (m) {
       return {

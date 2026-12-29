@@ -277,6 +277,26 @@ formulário é simplificado (nome, tipo, célula, nascimento, telefone) e
 sempre grava a pessoa como "Visitante" — o RLS no banco garante isso
 mesmo que alguém tente forçar outro valor.
 
+## Todo mundo conta
+
+Quem é da rede entra na conta mesmo sem célula. São dois casos:
+
+- **Quem responde pela rede** (discipulador, obreiro, pastor) costuma não
+  ter célula própria. Ao recortar a rede dele — no Início, no Cadastro ou
+  nos Relatórios — ele e o cônjuge entram junto com as células.
+- **Quem ainda não tem célula** (cadastro novo, liderança da igreja) conta
+  na visão da igreja inteira.
+
+Numa célula só, não: ali o recorte é a célula, e só quem está nela conta.
+
+Para a conta fechar na tela, o Início mostra um cartão **Sem célula** junto
+das células quando há alguém nessa situação; clicar nele abre o cadastro
+dessas pessoas. Nos Relatórios, o gráfico de entradas e saídas ganha uma
+barra "Sem célula" quando houve movimentação por lá.
+
+As médias de frequência e os gráficos por célula continuam só por célula:
+quem não está em nenhuma não tem encontro semanal para entrar na média.
+
 ## O visual e o menu
 
 A tela é de **vidro**: um fundo em degradê com manchas de luz e, por
