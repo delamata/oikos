@@ -97,20 +97,24 @@
     return ['Visitante', 'Frequentador Assíduo', 'Membro'].indexOf(p.posicao) < 0 ? p.posicao : '';
   }
 
-  // Os seis quadros são duas leituras do mesmo grupo de pessoas, e cada
+  // Os indicadores são duas leituras do mesmo grupo de pessoas, e cada
   // leitura soma o total de pessoas ativas do recorte:
   //   por situação — membros (liderança inclusa) + frequentadores + visitantes
   //   por faixa     — adultos + jovens + kids e juvenis
-  // Ninguém entra em dois quadros da mesma leitura nem fica de fora.
-  // Clicar num quadro filtra a lista e os gráficos pela mesma conta.
+  // Ninguém entra em dois grupos da mesma leitura nem fica de fora.
+  // A situação são os três cartões; a faixa é a linha de botões embaixo
+  // deles, e cada cartão abre a própria composição por faixa. Clicar em
+  // qualquer um filtra a lista e os gráficos pela mesma conta.
   var GRUPOS_KPI = {
-    principal: { label: 'Total de Membros', testa: function (p) { return POSICOES_REDE.indexOf(p.posicao) >= 0; } },
-    fa: { label: 'Frequentadores Assíduos', testa: function (p) { return p.posicao === 'Frequentador Assíduo'; } },
-    visit: { label: 'Visitantes', testa: function (p) { return p.posicao === 'Visitante'; } },
-    adultos: { label: 'Total de Adultos', testa: function (p) { return p.tipo === 'Adultos'; } },
-    jovens: { label: 'Jovens', testa: function (p) { return p.tipo === 'Jovens'; } },
-    kids: { label: 'Kids e Juvenis', testa: function (p) { return p.tipo === 'Kids e Juvenis'; } },
+    principal: { label: 'Membros', cor: '#1B2344', testa: function (p) { return POSICOES_REDE.indexOf(p.posicao) >= 0; } },
+    fa: { label: 'Frequentadores Assíduos', cor: '#0E7A68', testa: function (p) { return p.posicao === 'Frequentador Assíduo'; } },
+    visit: { label: 'Visitantes', cor: '#6B3FA0', testa: function (p) { return p.posicao === 'Visitante'; } },
+    adultos: { label: 'Adultos', cor: '#2E4FC7', testa: function (p) { return p.tipo === 'Adultos'; } },
+    jovens: { label: 'Jovens', cor: '#C2410C', testa: function (p) { return p.tipo === 'Jovens'; } },
+    kids: { label: 'Kids e Juvenis', cor: '#3B6FD4', testa: function (p) { return p.tipo === 'Kids e Juvenis'; } },
   };
+  var SITUACAO_KPI = ['principal', 'fa', 'visit'];
+  var FAIXA_KPI = ['adultos', 'jovens', 'kids'];
 
   function filtraGrupo(pessoas, grupo) {
     var g = GRUPOS_KPI[grupo];
@@ -118,19 +122,21 @@
   }
 
   // Uma conta só para o Início e para o Cadastro: as duas telas mostram os
-  // mesmos quadros, e já divergiram por calcularem cada uma do seu jeito.
-  // O quadro de uma leitura é detalhado pela outra.
+  // mesmos indicadores, e já divergiram por calcularem cada uma do seu jeito.
   function kpisDe(pessoas) {
-    var g = function (chave) { return filtraGrupo(pessoas, chave); };
-    var membros = g('principal'), fa = g('fa'), visit = g('visit');
-    var adultos = g('adultos'), jovens = g('jovens'), kids = g('kids');
+    var grupo = function (chave, detalhe) {
+      var dentro = filtraGrupo(pessoas, chave);
+      return {
+        chave: chave, label: GRUPOS_KPI[chave].label, cor: GRUPOS_KPI[chave].cor, valor: dentro.length,
+        // A composição pela outra leitura, sem as partes vazias.
+        partes: detalhe.map(function (d) { return { label: GRUPOS_KPI[d].label, n: filtraGrupo(dentro, d).length }; })
+          .filter(function (x) { return x.n; }),
+      };
+    };
     return {
-      principal: { valor: membros.length, sub: tipoResumo(membros) },
-      fa: { valor: fa.length, sub: tipoResumo(fa) },
-      visit: { valor: visit.length, sub: tipoResumo(visit) },
-      adultos: { valor: adultos.length, sub: situacaoResumo(adultos) },
-      jovens: { valor: jovens.length, sub: situacaoResumo(jovens) },
-      kids: { valor: kids.length, sub: situacaoResumo(kids) },
+      total: pessoas.length,
+      situacao: SITUACAO_KPI.map(function (c) { return grupo(c, FAIXA_KPI); }),
+      faixas: FAIXA_KPI.map(function (c) { return grupo(c, SITUACAO_KPI); }),
     };
   }
 
@@ -4293,10 +4299,8 @@
     batismo: ['#3B6FD4', '#e8f0fc'],
   };
 
-  // Quadro branco: ícone no canto superior esquerdo, números e textos
-  // centralizados.
-  // `opts.onClick` transforma o quadro em botão de filtro; `opts.ativo`
-  // marca o quadro que está filtrando agora.
+  // Quadro branco com ícone, usado pelos painéis que não são a fileira de
+  // indicadores (Movimentações). `opts.onClick` o transforma em botão.
   function homeKpi(icon, value, label, sub, opts) {
     opts = opts || {};
     var cor = KPI_CORES[icon] || ['#2E4FC7', '#e6ecfb'];
@@ -4307,28 +4311,44 @@
     if (!opts.onClick) return '<div class="home-card home-kpi">' + miolo + '</div>';
     return '<button type="button" ' + cb(opts.onClick) +
       ' class="home-card home-kpi home-kpi-click' + (opts.ativo ? ' home-kpi-ativo' : '') + '"' +
-      ' aria-pressed="' + (opts.ativo ? 'true' : 'false') + '"' +
-      ' title="' + relAttr(opts.ativo ? 'Mostrando só ' + label + ' — clique para ver todos' : 'Clique para filtrar por ' + label) + '">' +
-      miolo + '</button>';
+      ' aria-pressed="' + (opts.ativo ? 'true' : 'false') + '">' + miolo + '</button>';
   }
 
-  // A fileira de quadros (ver kpisDe): primeiro a leitura por situação,
-  // depois a leitura por faixa. Cada trio soma o total de pessoas ativas,
-  // e cada quadro é detalhado pela outra leitura.
-  var QUADROS_KPI = [
-    { chave: 'principal', icone: 'rede', label: 'Total de Membros' },
-    { chave: 'fa', icone: 'fa', label: 'Frequentadores Assíduos' },
-    { chave: 'visit', icone: 'visit', label: 'Visitantes' },
-    { chave: 'adultos', icone: 'adultos', label: 'Total de Adultos' },
-    { chave: 'jovens', icone: 'jovens', label: 'Jovens' },
-    { chave: 'kids', icone: 'kids', label: 'Kids e Juvenis' },
-  ];
-
+  // Os indicadores (ver kpisDe): três cartões por situação, que somam o
+  // total, e embaixo a mesma gente repartida por faixa. Cada cartão abre
+  // a própria composição por faixa, e cada botão de faixa a sua por
+  // situação — é sempre a outra leitura. Clicar filtra.
+  // `kpiOpts(chave)` dá o onClick e se aquele grupo é o filtro ativo.
   function kpisHtml(kpis, kpiOpts) {
-    return '<div class="home-kpis">' + QUADROS_KPI.map(function (q) {
-      var k = kpis[q.chave];
-      return homeKpi(q.icone, k.valor, q.label, k.sub, kpiOpts(q.chave));
-    }).join('') + '</div>';
+    var titulo = function (g, ativo) {
+      return ativo ? 'Mostrando só ' + g.label + ' — clique para ver todos' : 'Clique para filtrar por ' + g.label;
+    };
+
+    var cartoes = kpis.situacao.map(function (g) {
+      var o = kpiOpts(g.chave);
+      var detalhe = g.partes.length
+        ? g.partes.map(function (p) { return '<div><span>' + escHtml(p.label) + '</span><b>' + p.n + '</b></div>'; }).join('')
+        : '<div><span>ninguém na seleção</span></div>';
+      return '<button type="button" ' + cb(o.onClick) +
+        ' class="kpi-card' + (o.ativo ? ' kpi-card-ativo' : '') + '" style="--kpi-cor:' + g.cor + '"' +
+        ' aria-pressed="' + (o.ativo ? 'true' : 'false') + '" title="' + relAttr(titulo(g, o.ativo)) + '">' +
+        '<div class="kpi-card-n">' + g.valor + '</div>' +
+        '<div class="kpi-card-l">' + escHtml(g.label) + '</div>' +
+        '<div class="kpi-card-d">' + detalhe + '</div></button>';
+    }).join('');
+
+    var faixas = kpis.faixas.filter(function (g) { return g.valor; }).map(function (g) {
+      var o = kpiOpts(g.chave);
+      return '<button type="button" ' + cb(o.onClick) +
+        ' class="kpi-pill' + (o.ativo ? ' kpi-pill-ativo' : '') + '" style="--kpi-cor:' + g.cor + '"' +
+        ' aria-pressed="' + (o.ativo ? 'true' : 'false') + '" title="' + relAttr(titulo(g, o.ativo)) + '">' +
+        '<b>' + g.valor + '</b>' + escHtml(g.label.toLowerCase()) + '</button>';
+    }).join('');
+
+    return '<div class="kpi-tres">' + cartoes + '</div>' +
+      '<div class="kpi-faixas">' + faixas +
+      (faixas ? '<span class="kpi-faixas-nota">= as mesmas ' + kpis.total + (kpis.total === 1 ? ' pessoa' : ' pessoas') + '</span>' : '') +
+      '</div>';
   }
 
   // `opts.onClick` transforma o anel num botão que filtra quem falta
