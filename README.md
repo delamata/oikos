@@ -98,7 +98,10 @@ recorte:
 Ninguém entra em dois grupos da mesma leitura nem fica de fora. Dentro
 de cada cartão vem a composição dele pela outra leitura ("Adultos 124 ·
 Jovens 8 · Kids e Juvenis 35"), que soma o número do cartão. Faixa sem
-ninguém não vira botão.
+ninguém aparece ali zerada, em cinza — é o que mantém os três cartões do
+mesmo tamanho, com o número, o rótulo e a linha tracejada na mesma
+altura. Na linha de botões embaixo, faixa vazia é omitida: não há o que
+filtrar.
 
 Seis quadros do mesmo tamanho, como era antes, faziam parecer que os
 seis se somavam — somados davam o dobro das pessoas. Com três cartões e

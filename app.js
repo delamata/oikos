@@ -128,9 +128,13 @@
       var dentro = filtraGrupo(pessoas, chave);
       return {
         chave: chave, label: GRUPOS_KPI[chave].label, cor: GRUPOS_KPI[chave].cor, valor: dentro.length,
-        // A composição pela outra leitura, sem as partes vazias.
-        partes: detalhe.map(function (d) { return { label: GRUPOS_KPI[d].label, n: filtraGrupo(dentro, d).length }; })
-          .filter(function (x) { return x.n; }),
+        // A composição pela outra leitura. As partes vazias ficam, com
+        // zero: é o que mantém os três cartões do mesmo tamanho, com as
+        // linhas na mesma altura.
+        partes: detalhe.map(function (d) {
+          var n = filtraGrupo(dentro, d).length;
+          return { label: GRUPOS_KPI[d].label, n: n, zero: !n };
+        }),
       };
     };
     return {
@@ -4326,9 +4330,9 @@
 
     var cartoes = kpis.situacao.map(function (g) {
       var o = kpiOpts(g.chave);
-      var detalhe = g.partes.length
-        ? g.partes.map(function (p) { return '<div><span>' + escHtml(p.label) + '</span><b>' + p.n + '</b></div>'; }).join('')
-        : '<div><span>ninguém na seleção</span></div>';
+      var detalhe = g.partes.map(function (p) {
+        return '<div' + (p.zero ? ' class="kpi-zero"' : '') + '><span>' + escHtml(p.label) + '</span><b>' + p.n + '</b></div>';
+      }).join('');
       return '<button type="button" ' + cb(o.onClick) +
         ' class="kpi-card' + (o.ativo ? ' kpi-card-ativo' : '') + '" style="--kpi-cor:' + g.cor + '"' +
         ' aria-pressed="' + (o.ativo ? 'true' : 'false') + '" title="' + relAttr(titulo(g, o.ativo)) + '">' +
