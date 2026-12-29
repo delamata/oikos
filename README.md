@@ -277,6 +277,21 @@ formulário é simplificado (nome, tipo, célula, nascimento, telefone) e
 sempre grava a pessoa como "Visitante" — o RLS no banco garante isso
 mesmo que alguém tente forçar outro valor.
 
+## A tela de entrada
+
+O login é um cartão de vidro sólido sobre um fundo escuro, com
+"Continuar com Google" em primeiro lugar e e-mail/senha logo abaixo.
+
+No computador são duas colunas: o convite à esquerda, o cartão à direita.
+No celular elas empilham — o convite vira um cabeçalho enxuto e o cartão
+aparece inteiro, sem rolagem lateral. Em tela curta (640px de altura ou
+menos) o parágrafo do convite sai, para o botão de entrar caber sem rolar.
+
+O layout mora em classes (`.login-tela`, `.login-grid`, `.login-lado`,
+`.login-card`) no [index.html](index.html), e não em estilos inline no
+app.js: inline nenhuma media query alcança, e foi assim que a tela de
+celular nasceu errada.
+
 ## Todo mundo conta
 
 Quem é da rede entra na conta mesmo sem célula. São dois casos:

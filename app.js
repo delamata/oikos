@@ -6759,28 +6759,28 @@
 
   function loginHtml(vals) {
     var campo = 'width:100%;box-sizing:border-box;margin-top:6px;padding:13px 14px;border-radius:14px;border:1px solid rgba(20,36,58,.14);background:rgba(255,255,255,.85);font-size:14px;font-family:inherit;color:#14243a';
-    return '<div style="min-height:100vh;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:28px;background:linear-gradient(135deg,#101936 0%,#1d3b74 42%,#0e7a68 100%)">' +
-      '<div aria-hidden="true" style="position:absolute;width:620px;height:620px;left:-180px;top:-220px;border-radius:50%;background:radial-gradient(circle at 40% 40%,rgba(107,63,160,.85),rgba(107,63,160,0) 62%)"></div>' +
-      '<div aria-hidden="true" style="position:absolute;width:560px;height:560px;right:-140px;bottom:-200px;border-radius:50%;background:radial-gradient(circle at 50% 50%,rgba(20,180,156,.72),rgba(20,180,156,0) 62%)"></div>' +
+    return '<div class="login-tela">' +
+      '<div class="login-luz login-luz-1" aria-hidden="true"></div>' +
+      '<div class="login-luz login-luz-2" aria-hidden="true"></div>' +
 
-      '<div class="login-grid" style="position:relative;display:flex;gap:26px;align-items:stretch;width:100%;max-width:1020px">' +
+      '<div class="login-grid">' +
 
-      '<div class="login-lado vidro-escuro" style="flex:1 1 400px;border-radius:30px;padding:38px;display:flex;flex-direction:column;justify-content:space-between;color:#fff">' +
+      '<div class="login-lado vidro-escuro">' +
       '<div>' +
-      '<img src="assets/logo-videira.png" alt="Videira Igreja em Células" style="height:34px;width:auto">' +
-      '<div style="font-size:36px;font-weight:800;letter-spacing:-.03em;line-height:1.12;margin-top:36px">A rede inteira,<br>em um lugar só.</div>' +
-      '<div style="font-size:14px;line-height:1.6;color:rgba(255,255,255,.76);margin-top:14px;max-width:34ch">Células, frequência, a jornada de cada pessoa e os relatórios da igreja. Cada líder enxerga a sua parte.</div>' +
+      '<img class="login-logo" src="assets/logo-videira.png" alt="Videira Igreja em Células">' +
+      '<div class="login-titulo">A rede inteira,<br>em um lugar só.</div>' +
+      '<div class="login-texto">Células, frequência, a jornada de cada pessoa e os relatórios da igreja. Cada líder enxerga a sua parte.</div>' +
       '</div>' +
-      '<div style="display:flex;gap:28px;padding-top:24px;margin-top:24px;border-top:1px solid rgba(255,255,255,.18);font-weight:600">' +
+      '<div class="login-marcas">' +
       '<div><div style="font-size:22px;font-weight:800">Células</div><div style="font-size:11.5px;color:rgba(255,255,255,.66)">presença em 1 minuto</div></div>' +
       '<div><div style="font-size:22px;font-weight:800">Relatórios</div><div style="font-size:11.5px;color:rgba(255,255,255,.66)">prontos para o grupo</div></div>' +
       '</div>' +
       '</div>' +
 
-      '<div class="vidro-forte" style="flex:1 1 440px;border-radius:30px;padding:36px;display:flex;flex-direction:column;gap:16px;color:#14243a">' +
+      '<div class="login-card vidro-forte">' +
       '<div>' +
-      '<div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;font-weight:800;color:#0E7A68">Acesso da liderança</div>' +
-      '<h1 style="margin:8px 0 4px;font-size:28px;font-weight:800;letter-spacing:-.025em">Entrar</h1>' +
+      '<div class="login-eyebrow">Acesso da liderança</div>' +
+      '<h1 class="login-h1">Entrar</h1>' +
       '<div style="font-size:13.5px;color:#5a6b80">Use a conta Google que o administrador liberou para você.</div>' +
       '</div>' +
       (vals.loginError ? '<div style="background:rgba(176,40,30,.1);color:#a02020;border-radius:12px;padding:10px 13px;font-size:12.5px;font-weight:700">' + escHtml(vals.loginError) + '</div>' : '') +

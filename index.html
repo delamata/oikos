@@ -28,6 +28,40 @@
   /* sobre fundo escuro o vidro precisa ser mais sólido para o texto passar no contraste */
   .vidro-forte{background:rgba(255,255,255,.93);backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%);border:1px solid rgba(255,255,255,.95);box-shadow:0 30px 70px -36px rgba(12,22,48,.65),inset 0 1px 0 #fff}
   .vidro-escuro{background:rgba(16,26,56,.5);backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%);border:1px solid rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.28)}
+  /* ---- Tela de login ---- */
+  .login-tela{min-height:100vh;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:28px;background:linear-gradient(135deg,#101936 0%,#1d3b74 42%,#0e7a68 100%)}
+  .login-luz{position:absolute;border-radius:50%;pointer-events:none}
+  .login-luz-1{width:620px;height:620px;left:-180px;top:-220px;background:radial-gradient(circle at 40% 40%,rgba(107,63,160,.85),rgba(107,63,160,0) 62%)}
+  .login-luz-2{width:560px;height:560px;right:-140px;bottom:-200px;background:radial-gradient(circle at 50% 50%,rgba(20,180,156,.72),rgba(20,180,156,0) 62%)}
+  .login-grid{position:relative;display:flex;gap:26px;align-items:stretch;width:100%;max-width:1020px}
+  .login-lado{flex:1 1 400px;min-width:0;border-radius:30px;padding:38px;display:flex;flex-direction:column;justify-content:space-between;color:#fff}
+  .login-logo{height:34px;width:auto}
+  .login-titulo{font-size:36px;font-weight:800;letter-spacing:-.03em;line-height:1.12;margin-top:36px}
+  .login-texto{font-size:14px;line-height:1.6;color:rgba(255,255,255,.76);margin-top:14px;max-width:34ch}
+  .login-marcas{display:flex;gap:28px;padding-top:24px;margin-top:24px;border-top:1px solid rgba(255,255,255,.18);font-weight:600}
+  .login-card{flex:1 1 440px;min-width:0;border-radius:30px;padding:36px;display:flex;flex-direction:column;gap:16px;color:#14243a}
+  .login-eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;font-weight:800;color:#0E7A68}
+  .login-h1{margin:8px 0 4px;font-size:28px;font-weight:800;letter-spacing:-.025em}
+  /* No celular as duas colunas empilham: a apresentação vira um cabeçalho
+     enxuto e o cartão de entrar aparece logo abaixo, sem rolagem lateral. */
+  @media (max-width:860px){
+    .login-tela{padding:14px 12px 22px;align-items:flex-start}
+    .login-grid{flex-direction:column;gap:12px;max-width:470px}
+    .login-lado{flex:0 0 auto;padding:18px 20px;border-radius:22px}
+    .login-logo{height:26px}
+    .login-titulo{font-size:21px;line-height:1.2;margin-top:12px}
+    .login-texto{font-size:12.5px;line-height:1.5;margin-top:7px;max-width:none}
+    .login-marcas{display:none}
+    .login-card{flex:0 0 auto;padding:20px 18px;border-radius:22px;gap:13px}
+    .login-h1{font-size:23px;margin:6px 0 3px}
+  }
+  /* Celular de tela curta: o convite encolhe para o botão de entrar caber
+     sem rolagem. */
+  @media (max-width:860px) and (max-height:700px){
+    .login-lado{padding:14px 18px}
+    .login-titulo{font-size:19px;margin-top:9px}
+    .login-texto{display:none}
+  }
   ::-webkit-scrollbar{width:10px;height:10px}
   ::-webkit-scrollbar-thumb{background:#c3cfde;border-radius:8px;border:2px solid #eef2f7}
   select,input,button{font-family:inherit}
@@ -438,7 +472,7 @@
 <body>
 <div id="app"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=71"></script>
-<script src="app.js?v=71"></script>
+<script src="config.js?v=72"></script>
+<script src="app.js?v=72"></script>
 </body>
 </html>
