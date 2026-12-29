@@ -4189,29 +4189,6 @@
       };
     });
 
-    // Quem está no recorte sem célula nenhuma (pastores, obreiros e cadastros
-    // ainda sem turma) entra nos quadros acima, então precisa aparecer aqui
-    // também — senão a soma das células não fecha com o total.
-    var semCelula = pessoas.filter(function (p) { return !p.celula; });
-    if (semCelula.length) {
-      var qtdSem = function (pos) { return semCelula.filter(function (p) { return p.posicao === pos; }).length; };
-      var mS = qtdSem('Membro'), fS = qtdSem('Frequentador Assíduo'), vS = qtdSem('Visitante');
-      var idsSemCelula = semCelula.map(function (p) { return p.id; });
-      cells.push({
-        label: 'Sem célula', n: semCelula.length, semCelula: true,
-        sub: 'Contam nos quadros acima · clique para ver quem é',
-        lideres: '', discipulador: '',
-        batPct: pct(semCelula.filter(function (p) { return p.batizado === 'Sim'; }).length, semCelula.length),
-        segs: [
-          { n: mS, color: '#1B2344', label: 'membros' },
-          { n: semCelula.length - mS - fS - vS, color: '#5B8FE0', label: 'liderança' },
-          { n: fS, color: '#149C88', label: 'FA' },
-          { n: vS, color: '#8A63C9', label: 'visit.' },
-        ].filter(function (s) { return s.n; }).map(function (s) { return Object.assign(s, { w: pct(s.n, semCelula.length) + '%' }); }),
-        onClick: function () { abrirCadastroComFiltro({}, { label: 'Sem célula', celulas: [], pessoaIds: idsSemCelula }); },
-      });
-    }
-
     // Pastor/Admin: quanto cada discipulador carrega (clique filtra por ele).
     var porDiscipulador = [];
     if (vals.souFull && !hf.discipulador) {
@@ -4478,7 +4455,7 @@
         return '<button class="home-card home-cell" ' + cb(c.onClick) + '>' +
           '<div class="home-cell-head">' +
           '<div style="min-width:0"><div class="home-cell-name">' + escHtml(c.label) + '</div>' +
-          '<div class="home-card-sub">' + (c.sub ? escHtml(c.sub) : (c.lideres ? 'Líder: ' + escHtml(c.lideres) : 'Sem líder cadastrado')) + '</div></div>' +
+          '<div class="home-card-sub">' + (c.lideres ? 'Líder: ' + escHtml(c.lideres) : 'Sem líder cadastrado') + '</div></div>' +
           '<div style="text-align:right"><div class="home-cell-total">' + c.n + '</div><div class="home-muted" style="font-size:11px">' + (c.n === 1 ? 'pessoa' : 'pessoas') + '</div></div>' +
           '</div>' +
           '<div class="home-stack" style="margin-top:14px;height:8px">' + c.segs.map(function (s) {

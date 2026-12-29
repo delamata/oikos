@@ -304,10 +304,11 @@ Quem é da rede entra na conta mesmo sem célula. São dois casos:
 
 Numa célula só, não: ali o recorte é a célula, e só quem está nela conta.
 
-Para a conta fechar na tela, o Início mostra um cartão **Sem célula** junto
-das células quando há alguém nessa situação; clicar nele abre o cadastro
-dessas pessoas. Nos Relatórios, o gráfico de entradas e saídas ganha uma
-barra "Sem célula" quando houve movimentação por lá.
+Nos Relatórios, o gráfico de entradas e saídas ganha uma barra
+"Sem célula" quando houve movimentação por lá. No Início, a lista de
+células mostra só as células: quem não tem uma conta nos quadros de cima,
+mas não ganha cartão próprio, então a soma dos cartões pode ficar abaixo
+do total de pessoas ativas.
 
 As médias de frequência e os gráficos por célula continuam só por célula:
 quem não está em nenhuma não tem encontro semanal para entrar na média.
