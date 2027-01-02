@@ -533,6 +533,11 @@
     if (err.code === '23505' || /members_nome_nasc_unique|duplicate key/i.test(err.message || '')) {
       return 'Já existe uma pessoa cadastrada com esse nome e essa data de nascimento.';
     }
+    // Banco que ainda tem o check antigo, de quando célula era
+    // obrigatória para todo mundo menos liderança sênior.
+    if (/members_celula_required_check/.test(err.message || '')) {
+      return 'Este banco ainda exige célula em todo cadastro. Rode supabase/permitir_membro_sem_celula.sql no SQL Editor do Supabase para liberar "Sem célula definida".';
+    }
     return err.message;
   }
 
@@ -2054,6 +2059,13 @@
     // (o banco também barra, aqui é só pra avisar antes de enviar).
     if (f.funcao === 'Anfitrião' && f.status !== 'Membro') {
       setState({ novoError: 'Anfitrião precisa estar como Membro. Ajuste o status antes de salvar.' });
+      return;
+    }
+    // Anfitrião recebe a célula na casa dele — "Sem célula definida" não
+    // faz sentido aí. O banco deixa passar (o check de célula saiu em
+    // permitir_membro_sem_celula.sql), então a trava é aqui.
+    if (f.funcao === 'Anfitrião' && !f.celula) {
+      setState({ novoError: 'Anfitrião precisa ter uma célula — é na casa dele que ela acontece. Escolha a célula antes de salvar.' });
       return;
     }
     // E-mail é opcional, mas se foi digitado precisa ser um e-mail.

@@ -63,8 +63,10 @@ alter table members drop constraint if exists members_funcao_fkey;
 alter table members add constraint members_funcao_fkey
   foreign key (funcao) references funcoes(nome);
 
--- Anfitrião é sempre um Membro com célula (a célula já é exigida pelo
--- members_celula_required_check criado em add_admin_area.sql).
+-- Anfitrião é sempre um Membro. A célula já não é exigida pelo banco
+-- (o members_celula_required_check saiu quando "sem célula" virou um
+-- estado de verdade — veja permitir_membro_sem_celula.sql); quem cuida
+-- disso é a tela, que pede a célula do Anfitrião na hora de salvar.
 alter table members drop constraint if exists members_anfitriao_membro_check;
 alter table members add constraint members_anfitriao_membro_check
   check (funcao is distinct from 'Anfitrião' or status_pessoa = 'Membro');

@@ -581,7 +581,17 @@ acontece de propósito, em três caminhos:
   célula.
 
 Liderança sênior (Discipulador, Obreiro, Pastor, Pastor de Rede) também
-não tem célula, mas por outro motivo, e **não** entra nessa fila.
+não tem célula, mas por outro motivo, e **não** entra nessa fila. O
+Anfitrião é o contrário: a tela exige célula dele, porque é na casa dele
+que ela acontece.
+
+> **Rode [`supabase/permitir_membro_sem_celula.sql`](supabase/permitir_membro_sem_celula.sql)
+> antes de usar isso.** O `add_admin_area.sql` tinha criado o check
+> `members_celula_required_check`, que só aceitava célula nula para
+> liderança sênior. Sem derrubá-lo, os três caminhos acima falham com
+> *"new row for relation members violates check constraint
+> members_celula_required_check"*. A foreign key continua de pé: a
+> célula, quando preenchida, tem que existir em `celula_hierarquia`.
 
 ### A tela (Administração → Sem célula)
 
@@ -797,6 +807,7 @@ sistema.
    - Rode [`supabase/add_painel_acessos.sql`](supabase/add_painel_acessos.sql) uma vez — cria `acessos_da_rede()`, que diz quem tem login, quem foi convidado e quando entrou. É o que alimenta Administração → Acessos.
    - Rode [`supabase/add_troca_senha_primeiro_acesso.sql`](supabase/add_troca_senha_primeiro_acesso.sql) uma vez — cria `profiles.senha_trocada` e marca quem já usa o sistema como resolvido; só os logins criados daqui para frente passam pela tela de criar a própria senha (veja "Troca de senha no primeiro acesso").
    - Rode [`supabase/add_relatorios_acesso.sql`](supabase/add_relatorios_acesso.sql) uma vez, depois do `add_rede_conjuge.sql` — Pastor de Rede deixa de ter acesso total (passa a ver as redes que acompanha, como o Obreiro), a supervisão de discipuladores passa a contar no acesso, e cria `minhas_celulas()`, usada pelo Relatórios. Antes, rode a consulta de conferência que está no fim do arquivo para ver o que cada Pastor de Rede vai passar a enxergar.
+   - Rode [`supabase/permitir_membro_sem_celula.sql`](supabase/permitir_membro_sem_celula.sql) uma vez, depois do `add_admin_area.sql` — derruba o check que exigia célula em todo cadastro, liberando a fila de **Administração → Sem célula** (veja "Sem célula definida" acima). Instalação nova já recebe isso do próprio `add_admin_area.sql`.
    - Rode [`supabase/add_excluir_membro.sql`](supabase/add_excluir_membro.sql) uma vez — cria `excluir_membro()`, usada pelo botão **Excluir cadastro** (veja "Excluir um cadastro" acima). Sem ela o botão avisa que falta rodar este arquivo.
    - Rode [`supabase/add_ver_lideranca_sem_celula.sql`](supabase/add_ver_lideranca_sem_celula.sql) uma vez, depois do `add_relatorios_acesso.sql` — Discipulador, Obreiro, Pastor de Rede e Pastor não têm célula, então ninguém além de acesso total os via em **Cadastro de Membros** (mesmo a si próprio), nem o histórico ou a presença de culto deles. Agora cada um vê, nessa tela, a si mesmo e quem está diretamente acima dele na rede — Líder vê o discipulador e o obreiro da própria célula, Discipulador vê o obreiro/pastor de rede acima dele, e assim por diante; acesso total continua vendo todo mundo. Já rodou esse arquivo antes de 2026-11-09? Rode de novo — ele ganhou a parte de histórico/presença de culto depois (é seguro rodar de novo, não duplica nada).
 5. Rode [`supabase/add_admin_area.sql`](supabase/add_admin_area.sql) uma vez, depois do `add_rbac.sql` (célula deixa de ser obrigatória pra liderança sênior, e vira uma tabela de verdade em vez de lista fixa — veja "Administração" acima). É um passo pra **todo mundo**, novo ou existente, não só quem já tinha o app rodando antes.

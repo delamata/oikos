@@ -1,0 +1,41 @@
+-- Permite cadastro sem célula (Administração → Sem célula).
+--
+-- O add_admin_area.sql criou o check members_celula_required_check, que
+-- só aceitava célula nula para liderança sênior:
+--
+--   check (celula is not null
+--          or posicao in ('Discipulador','Obreiro','Pastor','Pastor de Rede'))
+--
+-- Na época isso fazia sentido: célula em branco só podia ser descuido.
+-- Agora "sem célula" é um estado de verdade, com tela própria — o
+-- visitante que se cadastrou sozinho e ainda não sabe qual é a dele, o
+-- inativo que vai voltar para outra célula — e quem fica assim entra na
+-- fila de Administração → Sem célula para o administrador alocar.
+--
+-- Sem rodar este arquivo, três coisas falham com
+-- "new row for relation members violates check constraint
+-- members_celula_required_check":
+--   - cadastrar alguém escolhendo "Sem célula definida";
+--   - o cadastro público / por Google com "Ainda não tenho célula";
+--   - o botão "Tirar da célula" na lista de Inativos.
+--
+-- O que NÃO muda: members.celula continua apontando para
+-- celula_hierarquia (members_celula_fkey), então só dá para gravar o
+-- nome de uma célula que existe de verdade. O que cai é apenas a
+-- obrigatoriedade.
+--
+-- Rode uma vez no SQL Editor do Supabase, depois de add_admin_area.sql.
+
+alter table members drop constraint if exists members_celula_required_check;
+
+-- Conferência: não deve voltar nenhuma linha.
+-- select conname from pg_constraint
+--  where conrelid = 'members'::regclass
+--    and conname = 'members_celula_required_check';
+
+-- Quem está sem célula hoje (a fila da Administração):
+-- select nome, posicao, situacao_saida
+--   from members
+--  where celula is null
+--    and posicao not in ('Discipulador','Obreiro','Pastor','Pastor de Rede')
+--  order by nome;

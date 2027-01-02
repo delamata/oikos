@@ -34,9 +34,14 @@ alter table members drop constraint if exists members_celula_fkey;
 alter table members add constraint members_celula_fkey
   foreign key (celula) references celula_hierarquia(celula);
 
+-- Célula é opcional para todo mundo. Este arquivo já criou aqui o check
+-- members_celula_required_check, que só aceitava célula nula para
+-- liderança sênior; ele saiu quando "sem célula" virou um estado de
+-- verdade, com tela própria (Administração → Sem célula). O drop fica
+-- para quem roda este arquivo de novo num banco que ainda o tenha —
+-- em instalação que já rodou a versão antiga, use
+-- supabase/permitir_membro_sem_celula.sql.
 alter table members drop constraint if exists members_celula_required_check;
-alter table members add constraint members_celula_required_check
-  check (celula is not null or posicao in ('Discipulador', 'Obreiro', 'Pastor', 'Pastor de Rede'));
 
 -- 5. O cadastro público (sem login) também precisa listar as células
 --    pra pessoa escolher a dela — hoje só quem está logado podia ler
