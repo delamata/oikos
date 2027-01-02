@@ -406,6 +406,15 @@
     .acesso-linha>:nth-child(3),.acesso-linha>:nth-child(4),.acesso-linha>:nth-child(5){grid-column:2}
     .acesso-linha>:nth-child(5){justify-content:flex-start}
   }
+  /* ---- Administração → Sem célula ---- */
+  .semcel-cab{display:grid;grid-template-columns:1.5fr 120px 1fr 130px;gap:12px;padding:0 14px 6px;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;font-weight:800;color:#8a99ab}
+  .semcel-linha{display:grid;grid-template-columns:1.5fr 120px 1fr 130px;gap:12px;align-items:center;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.72);border:1px solid rgba(20,36,58,.07)}
+  @media (max-width:860px){
+    .semcel-cab{display:none}
+    .semcel-linha{grid-template-columns:1fr;gap:10px}
+    .semcel-linha>:nth-child(4){justify-content:stretch}
+    .semcel-linha>:nth-child(4)>button{width:100%}
+  }
 
   /* ---- Relatórios ---- */
   .home-kpis.rel-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -512,7 +521,7 @@
 <body>
 <div id="app"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=78"></script>
-<script src="app.js?v=78"></script>
+<script src="config.js?v=79"></script>
+<script src="app.js?v=79"></script>
 </body>
 </html>

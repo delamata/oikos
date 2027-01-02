@@ -303,6 +303,10 @@ formulário é simplificado (nome, tipo, célula, nascimento, telefone) e
 sempre grava a pessoa como "Visitante" — o RLS no banco garante isso
 mesmo que alguém tente forçar outro valor.
 
+A célula é o único campo opcional: quem ainda não tem uma escolhe
+*"Ainda não tenho célula"* e cai na fila de **Administração → Sem
+célula** (veja "Sem célula definida" abaixo).
+
 ## A tela de entrada
 
 O login é um cartão de vidro sólido sobre um fundo escuro, com
@@ -558,6 +562,44 @@ Se você preferir não configurar isso, dá pra deixar o checkbox
 desmarcado: a tela ainda cadastra a pessoa e a posição/célula dela
 normalmente, e o login continua podendo ser criado do jeito de sempre
 (**Authentication → Users → Invite user**, passo 5 abaixo).
+
+## Sem célula definida
+
+Uma pessoa pode estar cadastrada sem pertencer a célula nenhuma. Isso
+acontece de propósito, em três caminhos:
+
+- no **cadastro público** (e no auto-cadastro por Google), a célula
+  deixou de ser obrigatória — quem visitou o culto e ainda não tem uma
+  escolhe *"Ainda não tenho célula"*;
+- em **"+ Novo Cadastro"**, quem tem acesso total pode escolher
+  *"Sem célula definida"* (para um líder comum a célula continua
+  obrigatória: o banco não o deixa criar nem enxergar alguém sem célula,
+  e a pessoa sumiria da vista dele na hora);
+- na lista de **Inativos** (aba Movimentações), o botão **Tirar da
+  célula** manda um inativo para essa fila — o caso de quem parou de
+  vir e vai voltar para outra célula. A situação não muda aí, só a
+  célula.
+
+Liderança sênior (Discipulador, Obreiro, Pastor, Pastor de Rede) também
+não tem célula, mas por outro motivo, e **não** entra nessa fila.
+
+### A tela (Administração → Sem célula)
+
+A aba mostra quantas pessoas estão esperando. Cada linha traz o nome, a
+posição, o tipo, a matrícula, a situação (Ativo, Inativo, transferido…)
+e um seletor com as células cadastradas. Escolher e clicar em **Alocar**
+grava a célula e registra a movimentação.
+
+Quem está fora da contagem volta a ser **Ativo** ao ser alocado, se a
+opção no topo da lista estiver marcada — é o caso comum de quem voltou.
+Desmarque para só dar uma célula sem mudar a situação. Se a pessoa tem
+cônjuge cadastrado, ele herda a célula e a situação, como em qualquer
+edição de ficha.
+
+A fila fica na Administração porque o acesso é decidido pela célula
+(`pode_ver_celula`): sem célula, **só quem tem acesso total enxerga a
+pessoa** — nenhum líder a vê, nem nos relatórios. Por isso alocar é
+urgente, e por isso a tela existe.
 
 ## Excluir um cadastro
 

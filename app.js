@@ -292,7 +292,7 @@
     adminLinkCopiado: false,
 
     // Administração → Acessos
-    adminAba: 'acessos',          // acessos | estrutura
+    adminAba: 'acessos',          // acessos | semcelula | estrutura
     acessos: [],                  // acessos_da_rede(): quem tem login, convite, último acesso
     acessosStatus: 'idle',
     acessosFiltro: 'faltando',    // faltando | todos | convidados | comacesso
@@ -302,6 +302,15 @@
     acessosErro: null,
     acessosFeito: null,           // { pessoas: [{nome,email}], senha } depois de liberar
     acessosCopiado: false,
+
+    // Administração → Sem célula: a fila de quem está cadastrado mas
+    // ainda não tem célula, esperando o administrador alocar.
+    semCelulaBusca: '',
+    semCelulaEscolha: {},         // member_id -> célula escolhida no select
+    semCelulaSalvandoId: null,
+    semCelulaErro: null,
+    semCelulaFeito: null,         // texto do aviso verde depois de alocar
+    semCelulaReativar: true,      // alocar um inativo também o traz de volta
 
     // Administração → Reset de senha
     adminResetForm: { query: '', memberId: '', nome: '', email: '' },
@@ -348,6 +357,7 @@
     publicSaving: false,
     publicError: null,
     publicSalvo: false,
+    publicSalvoSemCelula: false,   // muda o texto do "obrigado" de quem não escolheu célula
     celulasPublicas: [],
     celulasPublicasStatus: 'idle',
 
@@ -469,8 +479,20 @@
   }
 
   function celulaLabel(c) {
+    // Célula vazia é um estado de verdade (a fila de Administração →
+    // Sem célula), não um dado faltando — então tem nome na tela.
+    if (!c) return 'Sem célula definida';
     var m = { 'Otavio e Jô': 'Otávio e Jô', 'Claudio e Renata': 'Claudio e Renata', 'Pr.Paulo': 'Pr. Paulo', 'Josivan e Celia': 'Josivan e Célia', 'Janaina': 'Janaína', 'Discipulador': 'Discipulado' };
     return m[c] || c;
+  }
+
+  // Célula na tela, onde a coluna mostra a posição de quem não tem
+  // célula: liderança sênior segue assim (Discipulador, Obreiro…), mas
+  // quem deveria ter uma e está sem aparece como "Sem célula definida"
+  // — senão o status da pessoa era lido como se fosse nome de célula.
+  function celulaOuPosicao(p) {
+    if (p.celula) return celulaLabel(p.celula);
+    return celulaObrigatoria(p.posicao) ? 'Sem célula definida' : p.posicao;
   }
 
   // Lista de células vem do banco (celula_hierarquia, cadastrada pela
@@ -764,13 +786,14 @@
     var f = state.socialForm;
     var nascEl = document.getElementById('social-nasc');
     var nasc = nascEl ? nascEl.value : '';
-    if (!f.nome.trim() || !f.celula || !nasc || !f.tel.trim()) {
-      setState({ socialError: 'Preencha todos os campos antes de enviar.' });
+    // Célula pode ficar em branco (fila de Administração → Sem célula).
+    if (!f.nome.trim() || !nasc || !f.tel.trim()) {
+      setState({ socialError: 'Preencha nome, data de nascimento e telefone antes de enviar.' });
       return;
     }
     setState({ socialSaving: true, socialError: null });
     var row = {
-      nome: f.nome.trim(), tipo: f.tipo, celula: f.celula, nasc: nasc, tel: f.tel.trim(),
+      nome: f.nome.trim(), tipo: f.tipo, celula: f.celula || null, nasc: nasc, tel: f.tel.trim(),
       posicao: 'Visitante', batizado: 'Não', encontro: 'Não', civil: 'Solteiro (a)',
       maturidade: 'Não', ctl: 'Não', seminario: 'Não', ceifeiros: 'Não',
       situacao_saida: 'ativo', active: true,
@@ -1680,20 +1703,22 @@
     var f = state.publicForm;
     var nascEl = document.getElementById('pub-nasc');
     var nasc = nascEl ? nascEl.value : '';
-    if (!f.nome.trim() || !f.celula || !nasc || !f.tel.trim()) {
-      setState({ publicError: 'Preencha todos os campos antes de enviar.' });
+    // Célula é o único campo que pode ficar em branco: quem ainda não
+    // tem uma entra na fila de Administração → Sem célula.
+    if (!f.nome.trim() || !nasc || !f.tel.trim()) {
+      setState({ publicError: 'Preencha nome, data de nascimento e telefone antes de enviar.' });
       return;
     }
     setState({ publicSaving: true, publicError: null });
     var row = {
-      nome: f.nome.trim(), tipo: f.tipo, celula: f.celula, nasc: nasc, tel: f.tel.trim(),
+      nome: f.nome.trim(), tipo: f.tipo, celula: f.celula || null, nasc: nasc, tel: f.tel.trim(),
       posicao: 'Visitante', batizado: 'Não', encontro: 'Não', civil: 'Solteiro (a)',
       maturidade: 'Não', ctl: 'Não', seminario: 'Não', ceifeiros: 'Não',
       situacao_saida: 'ativo', active: true,
     };
     sb.from('members').insert(row).then(function (res) {
       if (res.error) { setState({ publicSaving: false, publicError: friendlyMemberInsertError(res.error) }); return; }
-      setState({ publicSaving: false, publicSalvo: true, publicForm: Object.assign({}, publicFormDefaults) });
+      setState({ publicSaving: false, publicSalvo: true, publicSalvoSemCelula: !f.celula, publicForm: Object.assign({}, publicFormDefaults) });
     });
   }
 
@@ -1818,6 +1843,120 @@
       }
       setState({ excluindoMembroId: null, selected: null });
       loadMembers();
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Administração → Sem célula
+  //
+  // Uma pessoa pode ficar cadastrada sem célula: o visitante que se
+  // cadastrou sozinho e ainda não sabe qual é a dele, o cadastro feito
+  // às pressas, ou o inativo que o administrador tirou da célula antiga
+  // pra realocar quando voltar. Todos caem nesta fila.
+  //
+  // Liderança sênior (Discipulador, Obreiro, Pastor, Pastor de Rede) não
+  // entra: essa gente não tem célula de propósito.
+  //
+  // Sem célula, só quem tem acesso total enxerga a pessoa — a RLS olha
+  // pela célula (pode_ver_celula), e célula nula não bate com a de
+  // ninguém. Por isso a fila mora na Administração.
+  // ---------------------------------------------------------------------
+  function pessoasSemCelula(todas) {
+    return (todas || []).filter(function (p) {
+      return !p.celula && celulaObrigatoria(p.posicao);
+    });
+  }
+
+  function linhasSemCelula(pessoas) {
+    var busca = (state.semCelulaBusca || '').trim().toLowerCase();
+    var celulas = currentCelulaList().map(function (c) { return { v: c, label: celulaLabel(c) }; });
+    return pessoasSemCelula(pessoas)
+      .filter(function (p) { return !busca || (p.nome || '').toLowerCase().indexOf(busca) >= 0; })
+      .sort(function (a, b) { return (a.nome || '').localeCompare(b.nome || '', 'pt'); })
+      .map(function (p) {
+        var fora = p.situacao_saida && p.situacao_saida !== 'ativo';
+        return {
+          id: p.id, nome: p.nome,
+          numeroLabel: p.numero != null ? 'Nº ' + p.numero : 'sem matrícula',
+          posicao: funcaoDeMembro(p) || p.posicao,
+          tipo: p.tipo || '—',
+          fora: fora,
+          situacaoLabel: SITUACAO_LABELS[p.situacao_saida] || 'Ativo',
+          celulaOptions: celulas,
+          escolha: (state.semCelulaEscolha || {})[p.id] || '',
+          salvando: state.semCelulaSalvandoId === p.id,
+          onEscolha: function (e) { setSemCelulaEscolha(p.id, e.target.value); },
+          onAlocar: function () { alocarEmCelula(p); },
+          onFicha: function () { setState({ tab: 'cadastro', selected: p, q: '' }); },
+        };
+      });
+  }
+
+  function setSemCelulaBusca(v) { setState({ semCelulaBusca: v }); }
+
+  function setSemCelulaEscolha(id, celula) {
+    setState(function (s) {
+      var e = Object.assign({}, s.semCelulaEscolha);
+      e[id] = celula;
+      return { semCelulaEscolha: e, semCelulaErro: null };
+    });
+  }
+
+  function setSemCelulaReativar(v) { setState({ semCelulaReativar: !!v }); }
+
+  // Tira alguém da célula atual e manda pra fila. Pensado pro inativo
+  // que vai voltar e ainda não se sabe pra onde — por isso a situação
+  // não muda aqui, só a célula.
+  function tirarDaCelula(p) {
+    if (!sb) return;
+    if (!window.confirm('Tirar ' + p.nome + ' da célula ' + celulaLabel(p.celula) + '? A pessoa vai para "Sem célula" na Administração, para você alocar depois.')) return;
+    var anterior = p.celula;
+    sb.from('members').update({ celula: null }).eq('id', p.id).then(function (res) {
+      if (res.error) { window.alert('Não foi possível tirar da célula: ' + friendlyMemberInsertError(res.error)); return; }
+      sb.from('movimentacoes').insert([{ member_id: p.id, campo: 'celula', valor_anterior: anterior, valor_novo: null }]).then(function () {
+        loadMembers(); loadMovimentacoes();
+      });
+    });
+  }
+
+  function alocarEmCelula(p) {
+    if (!sb) return;
+    var celula = (state.semCelulaEscolha || {})[p.id] || '';
+    if (!celula) { setState({ semCelulaErro: 'Escolha a célula de ' + p.nome + ' antes de alocar.' }); return; }
+    // Quem está fora da contagem volta a contar ao ser alocado, se o
+    // administrador deixou a opção marcada — é o caso comum de quem
+    // estava inativo e voltou.
+    var reativar = !!state.semCelulaReativar && !!p.situacao_saida && p.situacao_saida !== 'ativo';
+    var patch = { celula: celula };
+    if (reativar) { patch.situacao_saida = 'ativo'; patch.active = true; }
+    setState({ semCelulaSalvandoId: p.id, semCelulaErro: null, semCelulaFeito: null });
+    sb.from('members').update(patch).eq('id', p.id).then(function (res) {
+      if (res.error) {
+        setState({ semCelulaSalvandoId: null, semCelulaErro: friendlyMemberInsertError(res.error) });
+        return;
+      }
+      var movs = [{ member_id: p.id, campo: 'celula', valor_anterior: null, valor_novo: celula }];
+      if (reativar) movs.push({ member_id: p.id, campo: 'situacao_saida', valor_anterior: p.situacao_saida, valor_novo: 'ativo' });
+      sb.from('movimentacoes').insert(movs).then(function () {
+        // O cônjuge herda célula e situação, igual a qualquer edição de ficha.
+        var row = {
+          conjuge_id: p.conjuge_id || null, celula: celula,
+          posicao: p.posicao, funcao: p.funcao || null, status_pessoa: p.status_pessoa,
+          situacao_saida: reativar ? 'ativo' : p.situacao_saida,
+          active: reativar ? true : p.active,
+        };
+        sincronizarConjuge(p.id, row, p.conjuge_id || null, function () {
+          setState(function (s) {
+            var e = Object.assign({}, s.semCelulaEscolha);
+            delete e[p.id];
+            return {
+              semCelulaSalvandoId: null, semCelulaEscolha: e,
+              semCelulaFeito: p.nome + ' agora está na célula ' + celulaLabel(celula) + (reativar ? ' e voltou a contar como Ativo.' : '.'),
+            };
+          });
+          loadMembers(); loadMovimentacoes();
+        });
+      });
     });
   }
 
@@ -2985,7 +3124,7 @@
     var people = sorted.map(function (p) {
       var bb = badge(p.batizado, 'bat'), eb = badge(p.encontro, 'enc');
       return {
-        nome: p.nome, numeroLabel: p.numero != null ? String(p.numero) : '—', celulaLabel: p.celula ? celulaLabel(p.celula) : p.posicao, posicao: p.posicao,
+        nome: p.nome, numeroLabel: p.numero != null ? String(p.numero) : '—', celulaLabel: celulaOuPosicao(p), posicao: p.posicao,
         batizado: p.batizado, encontro: p.encontro,
         idadeLabel: p.idade != null ? String(p.idade) : '—',
         nascLabel: nascLabel(p.nasc),
@@ -3047,7 +3186,7 @@
       sel = {
         id: s.id, nome: s.nome, posicao: s.posicao, tipo: s.tipo, initials: initials, temCelula: !!s.celula, fields: [
           { label: 'Nº de matrícula', value: s.numero != null ? String(s.numero) : '—' },
-          { label: 'Célula', value: s.celula ? celulaLabel(s.celula) : s.posicao },
+          { label: 'Célula', value: celulaOuPosicao(s) },
           { label: 'Status', value: statusDeMembro(s) },
           { label: 'Função ministerial', value: funcaoDeMembro(s) || '—' },
           { label: 'Supervisor', value: (s.supervisor_id && memberById(s.supervisor_id) ? memberById(s.supervisor_id).nome : '—') },
@@ -3219,7 +3358,17 @@
     };
     // Inativos ganham lista própria (dá pra abrir a ficha e editar);
     // "Fora da contagem" fica com transferidos e perdidos.
-    var inativosRows = pessoasSairam.filter(function (p) { return p.situacao_saida === 'inativo'; }).sort(porNome).map(linhaFora);
+    // Quem tem acesso total pode mandar um inativo com célula para a
+    // fila de Administração → Sem célula, pra realocar quando voltar.
+    var inativosRows = pessoasSairam.filter(function (p) { return p.situacao_saida === 'inativo'; }).sort(porNome)
+      .map(function (p) {
+        var l = linhaFora(p);
+        if (souFull && p.celula) {
+          l.acaoLabel = 'Tirar da célula';
+          l.onAcao = function () { tirarDaCelula(p); };
+        }
+        return l;
+      });
     var sairamRows = pessoasSairam.filter(function (p) { return p.situacao_saida !== 'inativo'; }).sort(porNome).map(linhaFora);
 
     // ---- Trilho (Maturidade / CTL / Seminário Pastoral) ----
@@ -3489,6 +3638,16 @@
       cancelarEdicaoCelula: function () { cancelarEdicaoCelula(); },
       adminAba: state.adminAba,
       setAdminAba: function (aba) { return function () { setState({ adminAba: aba }); if (aba === 'acessos' && state.acessosStatus === 'idle') loadAcessos(); }; },
+      semCelulaRows: linhasSemCelula(allPessoas),
+      semCelulaTotal: pessoasSemCelula(allPessoas).length,
+      semCelulaBusca: state.semCelulaBusca,
+      semCelulaErro: state.semCelulaErro,
+      semCelulaFeito: state.semCelulaFeito,
+      semCelulaReativar: state.semCelulaReativar,
+      semCelulaTemInativo: pessoasSemCelula(allPessoas).some(function (p) { return p.situacao_saida && p.situacao_saida !== 'ativo'; }),
+      onSemCelulaBusca: function (e) { setSemCelulaBusca(e.target.value); },
+      setSemCelulaReativar: function (e) { setSemCelulaReativar(e.target.checked); },
+      fecharSemCelulaFeito: function () { setState({ semCelulaFeito: null }); },
       acessosStatus: state.acessosStatus, acessosFiltro: state.acessosFiltro, acessosBusca: state.acessosBusca,
       acessosSaving: state.acessosSaving, acessosErro: state.acessosErro, acessosFeito: state.acessosFeito,
       acessosCopiado: state.acessosCopiado, acessosMarcados: state.acessosMarcados,
@@ -4249,7 +4408,7 @@
       .map(function (p) {
         var dia = Number(p.nasc.slice(8, 10));
         return {
-          dia: dia, mes: MES_ABREV[mesAtual - 1], nome: p.nome, celulaLabel: p.celula ? celulaLabel(p.celula) : p.posicao,
+          dia: dia, mes: MES_ABREV[mesAtual - 1], nome: p.nome, celulaLabel: celulaOuPosicao(p),
           idade: hoje.getFullYear() - Number(p.nasc.slice(0, 4)),
           hoje: dia === hoje.getDate(), passou: dia < hoje.getDate(),
         };
@@ -6338,11 +6497,15 @@
       '<div class="grid-form2">' +
       selectField('Tipo de cadastro', cb(vals.onNF('tipo'), 'change'), TIPO_OPTIONS, f.tipo) +
       (celulaObrigatoria(posicaoDe(f.status, f.funcao))
-        // Sem placeholder quando já tem uma célula válida (comportamento de sempre).
-        // Com placeholder "Selecionar" (e required) quando está vazia — evita
-        // salvar sem célula ao trocar a posição de liderança sênior pra uma
-        // que exige célula no meio da edição.
-        ? selectField('Célula', cb(vals.onNF('celula'), 'change'), vals.celulaOptionsForm, f.celula, f.celula ? undefined : 'Selecionar')
+        // "Sem célula definida" é uma escolha de verdade, não um campo
+        // esquecido: quem fica assim entra na fila de Administração →
+        // Sem célula, pro administrador alocar depois. Só acesso total
+        // tem essa opção — a RLS (pode_ver_celula) não deixa um líder
+        // criar nem enxergar alguém sem célula, e ele perderia a pessoa
+        // de vista na hora. Pros outros, a célula continua obrigatória.
+        ? (vals.souFull
+          ? optionalSelectField('Célula', cb(vals.onNF('celula'), 'change'), vals.celulaOptionsForm, f.celula, 'Sem célula definida')
+          : selectField('Célula', cb(vals.onNF('celula'), 'change'), vals.celulaOptionsForm, f.celula, f.celula ? undefined : 'Selecionar'))
         : '<div><label style="font-size:12px;color:#6b7c93;font-weight:600">Célula</label>' +
           '<div style="margin-top:5px;padding:10px 12px;border:1px dashed #d4deea;border-radius:9px;font-size:12.5px;color:#8a99ab">Não se aplica a esta posição</div></div>') +
       '</div>' +
@@ -6488,10 +6651,13 @@
       return '<th style="text-align:' + align + ';padding:9px ' + padding + ';font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:#6b7c93;font-weight:600;border-bottom:1px solid #e2e9f2">' + label + '</th>';
     };
     if (!rows.length) return '<div style="padding:20px 22px;font-size:12.5px;color:#6b7c93">' + escHtml(vazioTexto) + '</div>';
+    // A coluna de ação só existe quando alguma linha tem ação (hoje, só
+    // "Tirar da célula" na lista de Inativos, para quem é admin).
+    var temAcao = rows.some(function (r) { return !!r.onAcao; });
     return '<div class="table-scroll" style="max-height:300px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead>' +
       '<tr style="position:sticky;top:0;background:#f5f8fc;z-index:1">' +
       th('Nº', 'right', '12px') + th('Nome', 'left', '22px') + th('Posição', 'left', '12px') +
-      th('Situação', 'left', '12px') + th('Detalhe', 'left', '22px') +
+      th('Situação', 'left', '12px') + th('Detalhe', 'left', '22px') + (temAcao ? th('', 'right', '22px') : '') +
       '</tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr ' + cb(r.onSelect) + ' data-hover style="cursor:pointer;border-bottom:1px solid #f0f4f9">' +
@@ -6499,7 +6665,13 @@
           '<td style="padding:9px 22px;font-weight:600;color:#14243a">' + escHtml(r.nome) + ' <span style="font-weight:500;color:#6b7c93">· ' + escHtml(r.celulaLabel) + '</span></td>' +
           '<td style="padding:9px 12px;color:#4a5b70">' + escHtml(r.posicao) + '</td>' +
           '<td style="padding:9px 12px;color:#4a5b70">' + escHtml(r.situacaoLabel) + '</td>' +
-          '<td style="padding:9px 22px;color:#4a5b70">' + escHtml(r.detalhe) + '</td></tr>';
+          '<td style="padding:9px 22px;color:#4a5b70">' + escHtml(r.detalhe) + '</td>' +
+          (temAcao
+            ? '<td style="padding:6px 22px;text-align:right">' + (r.onAcao
+              ? '<button type="button" ' + cb(r.onAcao) + ' style="padding:6px 12px;border:1px solid #d4deea;border-radius:9px;background:#fff;font-family:inherit;font-size:12px;color:#1B2344;font-weight:700;cursor:pointer;white-space:nowrap">' + escHtml(r.acaoLabel) + '</button>'
+              : '') + '</td>'
+            : '') +
+          '</tr>';
       }).join('') +
       '</tbody></table></div>';
   }
@@ -6998,14 +7170,16 @@
   function cadastroPublicoHtml(vals) {
     var f = vals.publicForm;
     var celulaOpts = (vals.celulasPublicas || []).map(function (c) { return { v: c, label: celulaLabel(c) }; });
-    var celulaPlaceholder = vals.celulasPublicasStatus === 'loading' ? 'Carregando…' : 'Selecionar';
+    // Quem visitou o culto e ainda não tem célula também se cadastra —
+    // cai na fila de Administração → Sem célula.
+    var celulaPlaceholder = vals.celulasPublicasStatus === 'loading' ? 'Carregando…' : 'Ainda não tenho célula';
     return '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px">' +
       '<div style="width:100%;max-width:460px;background:#fff;border:1px solid #e2e9f2;border-radius:14px;padding:28px;box-shadow:0 4px 20px rgba(20,36,58,.08)">' +
       '<img src="assets/logo-videira.png" alt="Videira Igreja em Células" style="height:40px;width:auto;margin-bottom:16px">' +
       '<div style="font-family:\'Spectral\',serif;font-weight:700;font-size:20px;margin-bottom:4px">Seja bem-vindo(a)!</div>' +
       '<div style="font-size:12.5px;color:#6b7c93;margin-bottom:20px">Preencha seus dados para se cadastrar na Videira SCS.</div>' +
       (vals.publicSalvo
-        ? '<div style="background:#e2f2ea;color:#237a5a;border-radius:9px;padding:14px;font-size:13.5px;font-weight:600">Cadastro recebido, obrigado! Em breve alguém da célula vai entrar em contato.</div>'
+        ? '<div style="background:#e2f2ea;color:#237a5a;border-radius:9px;padding:14px;font-size:13.5px;font-weight:600">Cadastro recebido, obrigado! Em breve alguém ' + (vals.publicSalvoSemCelula ? 'da igreja vai entrar em contato e te apresentar uma célula perto de você' : 'da célula vai entrar em contato') + '.</div>'
         : (
           (vals.publicError ? '<div style="background:#f7e2e2;color:#a02020;border-radius:9px;padding:9px 12px;font-size:12.5px;font-weight:600;margin-bottom:14px">Erro: ' + escHtml(vals.publicError) + '</div>' : '') +
           '<form ' + cb(vals.submitPublico, 'submit') + ' style="display:flex;flex-direction:column;gap:14px">' +
@@ -7013,7 +7187,7 @@
           '<input type="text" id="pub-nome" required value="' + escHtml(f.nome) + '" ' + cb(vals.onPF('nome'), 'input') + ' placeholder="Seu nome" style="width:100%;margin-top:5px;padding:10px 12px;border:1px solid #d4deea;border-radius:9px;font-size:14px;box-sizing:border-box"></div>' +
           '<div class="grid-form2">' +
           selectField('Tipo', cb(vals.onPF('tipo'), 'change'), TIPO_OPTIONS, f.tipo) +
-          selectField('Célula que você frequenta', cb(vals.onPF('celula'), 'change'), celulaOpts, f.celula, celulaPlaceholder) +
+          optionalSelectField('Célula que você frequenta', cb(vals.onPF('celula'), 'change'), celulaOpts, f.celula, celulaPlaceholder) +
           '</div>' +
           '<div class="grid-form2">' +
           '<div><label style="font-size:12px;color:#6b7c93;font-weight:600">Data de nascimento</label>' +
@@ -7086,7 +7260,9 @@
   function autoCadastroSocialHtml(vals) {
     var f = vals.socialForm;
     var celulaOpts = (vals.celulasPublicas || []).map(function (c) { return { v: c, label: celulaLabel(c) }; });
-    var celulaPlaceholder = vals.celulasPublicasStatus === 'loading' ? 'Carregando…' : 'Selecionar';
+    // Mesma regra do cadastro público: sem célula também dá, e a pessoa
+    // entra na fila de Administração → Sem célula.
+    var celulaPlaceholder = vals.celulasPublicasStatus === 'loading' ? 'Carregando…' : 'Ainda não tenho célula';
     return '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px">' +
       '<div style="width:100%;max-width:460px;background:#fff;border:1px solid #e2e9f2;border-radius:14px;padding:28px;box-shadow:0 4px 20px rgba(20,36,58,.08)">' +
       '<img src="assets/logo-videira.png" alt="Videira Igreja em Células" style="height:40px;width:auto;margin-bottom:16px">' +
@@ -7098,7 +7274,7 @@
       '<input type="text" id="social-nome" required value="' + escHtml(f.nome) + '" ' + cb(vals.onSF('nome'), 'input') + ' placeholder="Seu nome" style="width:100%;margin-top:5px;padding:10px 12px;border:1px solid #d4deea;border-radius:9px;font-size:14px;box-sizing:border-box"></div>' +
       '<div class="grid-form2">' +
       selectField('Tipo', cb(vals.onSF('tipo'), 'change'), TIPO_OPTIONS, f.tipo) +
-      selectField('Célula que você frequenta', cb(vals.onSF('celula'), 'change'), celulaOpts, f.celula, celulaPlaceholder) +
+      optionalSelectField('Célula que você frequenta', cb(vals.onSF('celula'), 'change'), celulaOpts, f.celula, celulaPlaceholder) +
       '</div>' +
       '<div class="grid-form2">' +
       '<div><label style="font-size:12px;color:#6b7c93;font-weight:600">Data de nascimento</label>' +
@@ -7458,18 +7634,78 @@
     return adminCard('Acessos', 'Quem já está no cadastro só precisa do e-mail. Marque vários e libere de uma vez.', body);
   }
 
+  // Administração → Sem célula: a fila de quem está cadastrado sem
+  // célula. Cada linha traz a pessoa, de onde ela veio e um select com
+  // as células cadastradas — alocar é escolher e clicar.
+  function adminSemCelulaHtml(vals) {
+    var linhas = vals.semCelulaRows;
+    var lista = linhas.length
+      ? linhas.map(function (l) {
+        return '<div class="semcel-linha">' +
+          '<div style="min-width:0">' +
+          '<button type="button" ' + cb(l.onFicha) + ' style="border:none;background:none;padding:0;font-family:inherit;font-size:13.5px;font-weight:800;color:#1B2344;text-align:left;cursor:pointer;overflow-wrap:anywhere">' + escHtml(l.nome) + '</button>' +
+          '<div style="font-size:11.5px;color:#8a99ab">' + escHtml(l.posicao) + ' · ' + escHtml(l.tipo) + ' · ' + escHtml(l.numeroLabel) + '</div>' +
+          '</div>' +
+          '<div><span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:800;color:' +
+          (l.fora ? '#A1780F;background:rgba(245,184,46,.18)' : '#0E7A68;background:rgba(14,122,104,.12)') + '">' + escHtml(l.situacaoLabel) + '</span></div>' +
+          // id pra não perder o foco no redesenho que vem depois do change
+          '<div><select id="semcel-sel-' + escHtml(l.id) + '" ' + cb(l.onEscolha, 'change') + ' aria-label="Célula de ' + escHtml(l.nome) + '" style="width:100%;padding:9px 11px;border-radius:12px;border:1px solid rgba(20,36,58,.14);background:#fff;font-family:inherit;font-size:13px">' +
+          opt('', 'Escolher célula…', l.escolha === '') +
+          l.celulaOptions.map(function (o) { return opt(o.v, o.label, l.escolha === o.v); }).join('') +
+          '</select></div>' +
+          '<div style="display:flex;justify-content:flex-end">' +
+          '<button type="button" ' + cb(l.onAlocar) + (l.salvando || !l.escolha ? ' disabled' : '') +
+          ' style="padding:9px 16px;border:none;border-radius:12px;background:' + (l.escolha ? '#1B2344' : 'rgba(20,36,58,.18)') + ';color:#fff;font-family:inherit;font-size:12.5px;font-weight:800;cursor:' + (l.escolha ? 'pointer' : 'default') + '">' +
+          (l.salvando ? 'Alocando…' : 'Alocar') + '</button>' +
+          '</div></div>';
+      }).join('')
+      : '<div style="padding:22px;text-align:center;font-size:13px;color:#7b8aa0">' +
+        (vals.semCelulaBusca ? 'Ninguém com esse nome nesta fila.' : 'Ninguém esperando célula agora.') + '</div>';
+
+    var body = '' +
+      (vals.semCelulaErro ? adminBanner('error', vals.semCelulaErro) : '') +
+      (vals.semCelulaFeito
+        ? '<div style="display:flex;align-items:center;gap:10px;background:#e2f2ea;color:#237a5a;border-radius:9px;padding:10px 14px;font-size:12.5px;font-weight:600;margin-bottom:14px">' +
+          '<span style="flex:1">' + escHtml(vals.semCelulaFeito) + '</span>' +
+          '<button type="button" ' + cb(vals.fecharSemCelulaFeito) + ' style="border:none;background:none;padding:0;font-family:inherit;font-size:12px;color:#237a5a;font-weight:800;cursor:pointer">Fechar</button></div>'
+        : '') +
+      '<div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:14px">' +
+      '<input type="text" id="semcelula-busca" value="' + escHtml(vals.semCelulaBusca) + '" ' + cb(vals.onSemCelulaBusca, 'input') + ' placeholder="Buscar pessoa…" style="flex:1 1 220px;min-width:0;padding:10px 13px;border-radius:14px;border:1px solid rgba(20,36,58,.12);background:rgba(255,255,255,.85);font-family:inherit;font-size:13px">' +
+      '<span style="font-size:12.5px;color:#6b7c93;font-weight:700">' + vals.semCelulaTotal + ' na fila</span>' +
+      '</div>' +
+      (vals.semCelulaTemInativo
+        ? '<label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:12.5px;color:#14243a;font-weight:600;cursor:pointer">' +
+          '<input type="checkbox"' + (vals.semCelulaReativar ? ' checked' : '') + ' ' + cb(vals.setSemCelulaReativar, 'change') + ' style="width:17px;height:17px;accent-color:#0E7A68">' +
+          'Ao alocar, marcar como Ativo quem está fora da contagem</label>'
+        : '') +
+      '<div class="semcel-cab"><div>Pessoa</div><div>Situação</div><div>Célula</div><div></div></div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px">' + lista + '</div>' +
+      '<div style="display:flex;align-items:center;gap:10px;margin-top:14px;padding:11px 14px;border-radius:14px;background:rgba(46,79,199,.07);border:1px dashed rgba(46,79,199,.28);font-size:12.5px;color:#2E4FC7;font-weight:700">' +
+      'Enquanto está sem célula, a pessoa só aparece para quem tem acesso total — nenhum líder a enxerga. Alocar resolve isso na hora.' +
+      '</div>';
+
+    return adminCard('Sem célula definida', 'Quem está cadastrado mas ainda não pertence a nenhuma célula. Escolha a célula e clique em Alocar.', body);
+  }
+
   function hierarquiaHtml(vals) {
-    var abaBtn = function (chave, label) {
+    var abaBtn = function (chave, label, n) {
       var on = vals.adminAba === chave;
-      return '<button type="button" ' + cb(vals.setAdminAba(chave)) + ' style="padding:10px 18px;border-radius:999px;border:1px solid ' + (on ? 'transparent' : 'rgba(20,36,58,.12)') + ';background:' + (on ? '#1B2344' : 'rgba(255,255,255,.8)') + ';color:' + (on ? '#fff' : '#44546a') + ';font-family:inherit;font-size:13px;font-weight:800;cursor:pointer">' + escHtml(label) + '</button>';
+      var bolinha = n
+        ? '<span style="display:inline-block;margin-left:7px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:800;background:' + (on ? 'rgba(255,255,255,.22)' : 'rgba(176,138,46,.18)') + ';color:' + (on ? '#fff' : '#A1780F') + '">' + n + '</span>'
+        : '';
+      return '<button type="button" ' + cb(vals.setAdminAba(chave)) + ' style="padding:10px 18px;border-radius:999px;border:1px solid ' + (on ? 'transparent' : 'rgba(20,36,58,.12)') + ';background:' + (on ? '#1B2344' : 'rgba(255,255,255,.8)') + ';color:' + (on ? '#fff' : '#44546a') + ';font-family:inherit;font-size:13px;font-weight:800;cursor:pointer">' + escHtml(label) + bolinha + '</button>';
     };
     var html = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 16px">' +
-      abaBtn('acessos', 'Acessos') + abaBtn('estrutura', 'Células e liderança') + '</div>';
+      abaBtn('acessos', 'Acessos') + abaBtn('semcelula', 'Sem célula', vals.semCelulaTotal) + abaBtn('estrutura', 'Células e liderança') + '</div>';
 
     if (vals.adminAba === 'acessos') {
       html += adminSolicitacoesHtml(vals);
       html += adminAcessosHtml(vals);
       return html;
+    }
+
+    if (vals.adminAba === 'semcelula') {
+      return html + adminSemCelulaHtml(vals);
     }
 
     html += '<div style="margin:0 0 20px;font-size:12.5px;color:#6b7c93">Cadastre novas células e liderança, e defina quem é o discipulador e o obreiro responsável por cada célula. Isso controla o que cada líder vê nos relatórios.</div>';
@@ -7638,7 +7874,8 @@
     } else if (state.isPublicCadastro) {
       html = cadastroPublicoHtml({
         abrirLideranca: function () { abrirSolicitacaoLideranca(); },
-        publicForm: state.publicForm, publicSaving: state.publicSaving, publicError: state.publicError, publicSalvo: state.publicSalvo,
+        publicForm: state.publicForm, publicSaving: state.publicSaving, publicError: state.publicError,
+        publicSalvo: state.publicSalvo, publicSalvoSemCelula: state.publicSalvoSemCelula,
         celulasPublicas: state.celulasPublicas, celulasPublicasStatus: state.celulasPublicasStatus,
         onPF: function (key) { return function (e) { setPublicField(key, e.target.value); }; },
         submitPublico: function (e) { if (e && e.preventDefault) e.preventDefault(); submitPublico(); },
