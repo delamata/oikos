@@ -3312,6 +3312,11 @@
       return {
         celula: c, celulaLabelText: celulaLabel(c),
         pessoas: all.filter(function (p) { return p.celula === c; }).length,
+        // O total inclui inativos, transferidos e perdidos, que não
+        // aparecem em lista nenhuma. É esse número que manda na hora de
+        // excluir a célula — sem ele, célula "vazia" com 11 cadastros
+        // parecia um erro do sistema.
+        totalCadastros: allPessoas.filter(function (p) { return p.celula === c; }).length,
         discipuladorNome: nomeMembro(row.discipulador_id), obreiroNome: nomeMembro(row.obreiro_id),
         token: row.token_frequencia || '',
         editando: !!(state.adminCelulaEdit && state.adminCelulaEdit.original === c),
@@ -7803,7 +7808,12 @@
       vals.hierarquiaRows.map(function (r) {
         return '<tr style="border-bottom:1px solid #f0f4f9' + (r.editando ? ';background:#eef3ff' : '') + '">' +
           '<td style="padding:12px 22px;font-weight:700;color:#14243a">' + escHtml(r.celulaLabelText) + '</td>' +
-          '<td style="padding:12px;text-align:right;color:#4a5b70;font-variant-numeric:tabular-nums">' + r.pessoas + '</td>' +
+          '<td style="padding:12px;text-align:right;color:#4a5b70;font-variant-numeric:tabular-nums;white-space:nowrap">' +
+          '<b style="color:#14243a">' + r.pessoas + '</b> ativo' + (r.pessoas === 1 ? '' : 's') +
+          (r.totalCadastros > r.pessoas
+            ? '<span style="color:#8a99ab" title="Inclui inativos, transferidos e perdidos, que não aparecem nas listas — mas contam ao excluir a célula."> · ' + r.totalCadastros + ' no total</span>'
+            : '') +
+          '</td>' +
           '<td style="padding:12px;color:#14243a">' + (r.discipuladorNome ? escHtml(r.discipuladorNome) : naoDefinido) + '</td>' +
           '<td style="padding:12px;color:#14243a">' + (r.obreiroNome ? escHtml(r.obreiroNome) : naoDefinido) + '</td>' +
           '<td style="padding:8px 22px;text-align:right">' +

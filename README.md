@@ -471,8 +471,14 @@ Na aba **Administração** (só acesso total):
 - **Nova Célula** — cadastra uma célula nova (nome + discipulador/obreiro
   responsável, opcional na hora de criar). A partir daí ela já aparece em
   todos os seletores de célula do app, inclusive no cadastro público.
-- **Células cadastradas** — lista cada célula com o número de pessoas,
-  o discipulador e o obreiro responsáveis. O botão **Editar** abre um
+- **Células cadastradas** — lista cada célula com quantas pessoas tem,
+  o discipulador e o obreiro responsáveis. A coluna Pessoas mostra
+  "3 ativos"; quando a célula também tem gente fora da contagem
+  (inativo, transferido, perdido), ela completa com "· 11 no total".
+  É esse total que manda na hora de excluir a célula — sem ele, célula
+  que a tela dizia vazia travava a exclusão sem explicação.
+
+  O botão **Editar** abre um
   formulário para mudar o **nome** da célula e quem responde por ela.
   Renomear leva junto todas as pessoas da célula (ativas, inativas e
   transferidas) numa operação só, feita pela function `editar_celula()`
