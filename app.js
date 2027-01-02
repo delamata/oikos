@@ -850,15 +850,23 @@
     setState({ adminCelulaEdit: null, adminCelulaEditError: null });
   }
 
-  // Excluir célula (supabase/add_excluir_celula.sql): só deixa apagar
-  // célula vazia e sem histórico de encontros — o próprio banco recusa
-  // caso contrário, pra nunca sumir gente ou frequência por engano.
+  // Excluir célula (supabase/add_excluir_celula.sql). Quem estava na
+  // célula passa para "Sem célula definida" — a fila de Administração →
+  // Sem célula, de onde o administrador realoca cada um. Os encontros de
+  // frequência daquela célula, esses somem de vez.
+  //
+  // Dois tempos, como na exclusão de cadastro: a primeira chamada não
+  // apaga nada, só devolve o que vai acontecer, e a gente pergunta.
   function excluirCelulaAtual() {
     var e = state.adminCelulaEdit;
     if (!sb || !e) return;
     if (!window.confirm('Excluir definitivamente a célula "' + e.original + '"? Essa ação não pode ser desfeita.')) return;
     setState({ adminCelulaExcluindo: true, adminCelulaEditError: null });
-    sb.rpc('excluir_celula', { p_celula: e.original }).then(function (res) {
+    excluirCelulaRpc(e.original, false);
+  }
+
+  function excluirCelulaRpc(celula, forcar) {
+    sb.rpc('excluir_celula', { p_celula: celula, p_forcar: !!forcar }).then(function (res) {
       if (res.error) {
         var msg = res.error.message || 'Não foi possível excluir.';
         if (res.error.code === 'PGRST202' || /could not find the function/i.test(msg)) {
@@ -867,8 +875,24 @@
         setState({ adminCelulaExcluindo: false, adminCelulaEditError: msg });
         return;
       }
-      setState({ adminCelulaExcluindo: false, adminCelulaEdit: null, adminCelulaEditSalvo: 'Célula "' + e.original + '" excluída.' });
-      loadCelulaHierarquia();
+      var d = res.data || {};
+      if (d.ok === false) {
+        var itens = (d.itens || []).map(function (t) { return '\u2022 ' + t; }).join('\n');
+        var querTudo = window.confirm(
+          'A célula ' + celulaLabel(celula) + ' não está vazia. Excluir significa:\n\n' + itens +
+          '\n\nIsso não pode ser desfeito. Quer mesmo excluir?'
+        );
+        if (!querTudo) { setState({ adminCelulaExcluindo: false }); return; }
+        excluirCelulaRpc(celula, true);
+        return;
+      }
+      var quantas = Number(d.pessoas || 0);
+      setState({
+        adminCelulaExcluindo: false, adminCelulaEdit: null,
+        adminCelulaEditSalvo: 'Célula "' + celulaLabel(celula) + '" excluída.' +
+          (quantas ? ' ' + quantas + ' pessoa(s) estão em "Sem célula definida", esperando nova célula.' : ''),
+      });
+      loadCelulaHierarquia(); loadMembers(); loadMovimentacoes(); loadFrequencia();
     });
   }
 

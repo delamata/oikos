@@ -478,10 +478,21 @@ Na aba **Administração** (só acesso total):
   transferidas) numa operação só, feita pela function `editar_celula()`
   (`supabase/add_editar_celula.sql`), que só aceita acesso total — os
   lançamentos de frequência acompanham o nome novo. O mesmo formulário
-  tem o botão **Excluir célula**, que só funciona numa célula vazia (sem
-  ninguém cadastrado) e sem histórico de encontros — a function
-  `excluir_celula()` (`supabase/add_excluir_celula.sql`) recusa caso
-  contrário, pra nunca apagar gente ou frequência por engano.
+  tem o botão **Excluir célula**. Quem estava na célula **não some**:
+  passa para "Sem célula definida" e espera na fila de Administração →
+  Sem célula, de onde você realoca cada um. O que some de vez são os
+  encontros de frequência daquela célula e as presenças lançadas neles.
+  A function `excluir_celula()`
+  ([`supabase/add_excluir_celula.sql`](supabase/add_excluir_celula.sql))
+  trabalha em dois tempos: a primeira chamada não apaga nada, só diz
+  quantas pessoas e quantos encontros estão em jogo, e a tela pergunta
+  antes de confirmar.
+  > A versão anterior recusava a exclusão de célula com gente ou
+  > histórico. Ela travava até célula que a tela mostrava vazia, porque
+  > a tela conta só quem está ativo e a função contava todas as linhas —
+  > inativos e transferidos inclusive. Rode o arquivo de novo para pegar
+  > a versão nova (ele troca a assinatura da função, então o `drop` no
+  > começo é necessário).
 - **Nova Liderança** — cadastra um novo Pastor, Obreiro, Discipulador ou
   Líder, escolhendo entre criar a pessoa do zero ou vincular a acesso a
   alguém já cadastrado. Regras aplicadas:
@@ -790,7 +801,7 @@ sistema.
    - Rode [`supabase/add_acesso_conjuge.sql`](supabase/add_acesso_conjuge.sql) uma vez, depois do `add_conjuge.sql` — é a function que copia o "Admin" para o cônjuge (o app sozinho não pode mexer nisso). Sem ela, célula/posição/situação ainda são herdadas, só o Admin que não.
    - Rode [`supabase/add_rede_conjuge.sql`](supabase/add_rede_conjuge.sql) uma vez, depois do `add_conjuge.sql` — faz o cônjuge de um discipulador/obreiro enxergar a mesma rede de discipulado.
    - Rode [`supabase/add_editar_celula.sql`](supabase/add_editar_celula.sql) uma vez, depois do `add_admin_area.sql` — permite editar (inclusive renomear) células existentes em Administração.
-   - Rode [`supabase/add_excluir_celula.sql`](supabase/add_excluir_celula.sql) uma vez, depois do `add_frequencia.sql` — adiciona o botão **Excluir célula** em Administração (só funciona em célula vazia, sem histórico).
+   - Rode [`supabase/add_excluir_celula.sql`](supabase/add_excluir_celula.sql) uma vez, depois do `add_frequencia.sql` — adiciona o botão **Excluir célula** em Administração. Quem já rodou a versão antiga precisa rodar de novo: a função mudou de assinatura e passou a mandar as pessoas da célula para "Sem célula definida" em vez de recusar a exclusão.
    - Rode [`supabase/add_dados_celula.sql`](supabase/add_dados_celula.sql) uma vez, depois do `add_frequencia.sql` — adiciona a aba **Dados da Célula** (nome/dia/horário editável por Líder e Discipulador, veja "Dados da Célula" acima).
    - Já rodou o `add_dados_celula.sql` antes de 2026-11-01? Rode também [`supabase/fix_rename_token_frequencia.sql`](supabase/fix_rename_token_frequencia.sql) uma vez — corrige um bug dele que impedia renomear uma célula que já tinha gerado link de frequência ("duplicate key value violates unique constraint celula_hierarquia_token_frequencia_key"). Quem roda o `add_dados_celula.sql` pela primeira vez já pega a versão corrigida, sem precisar deste arquivo.
    - Rode [`supabase/add_hierarquia_status.sql`](supabase/add_hierarquia_status.sql) uma vez, depois do `add_admin_area.sql` — separa status (Visitante/FA/Membro) de função ministerial, cria o supervisor, o catálogo de funções e a tabela de auditoria. Não apaga nem sobrescreve nada: as colunas novas são preenchidas a partir da posição atual de cada pessoa.
