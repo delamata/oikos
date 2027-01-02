@@ -1906,15 +1906,27 @@
 
   // Tira alguém da célula atual e manda pra fila. Pensado pro inativo
   // que vai voltar e ainda não se sabe pra onde — por isso a situação
-  // não muda aqui, só a célula.
+  // não muda aqui, só a célula. O cônjuge vai junto, como em qualquer
+  // mudança de célula (CAMPOS_HERDADOS_CONJUGE).
   function tirarDaCelula(p) {
     if (!sb) return;
-    if (!window.confirm('Tirar ' + p.nome + ' da célula ' + celulaLabel(p.celula) + '? A pessoa vai para "Sem célula" na Administração, para você alocar depois.')) return;
+    var conjuge = p.conjuge_id ? memberById(p.conjuge_id) : null;
+    var pergunta = 'Tirar ' + p.nome + ' da célula ' + celulaLabel(p.celula) + '?' +
+      (conjuge ? ' ' + conjuge.nome + ', como cônjuge, sai junto.' : '') +
+      ' Quem sai vai para "Sem célula" na Administração, para você alocar depois.';
+    if (!window.confirm(pergunta)) return;
     var anterior = p.celula;
     sb.from('members').update({ celula: null }).eq('id', p.id).then(function (res) {
       if (res.error) { window.alert('Não foi possível tirar da célula: ' + friendlyMemberInsertError(res.error)); return; }
       sb.from('movimentacoes').insert([{ member_id: p.id, campo: 'celula', valor_anterior: anterior, valor_novo: null }]).then(function () {
-        loadMembers(); loadMovimentacoes();
+        var row = {
+          conjuge_id: p.conjuge_id || null, celula: null,
+          posicao: p.posicao, funcao: p.funcao || null, status_pessoa: p.status_pessoa,
+          situacao_saida: p.situacao_saida, active: p.active,
+        };
+        sincronizarConjuge(p.id, row, p.conjuge_id || null, function () {
+          loadMembers(); loadMovimentacoes();
+        });
       });
     });
   }
@@ -1945,13 +1957,16 @@
           situacao_saida: reativar ? 'ativo' : p.situacao_saida,
           active: reativar ? true : p.active,
         };
+        var conjuge = p.conjuge_id ? memberById(p.conjuge_id) : null;
         sincronizarConjuge(p.id, row, p.conjuge_id || null, function () {
           setState(function (s) {
             var e = Object.assign({}, s.semCelulaEscolha);
             delete e[p.id];
             return {
               semCelulaSalvandoId: null, semCelulaEscolha: e,
-              semCelulaFeito: p.nome + ' agora está na célula ' + celulaLabel(celula) + (reativar ? ' e voltou a contar como Ativo.' : '.'),
+              semCelulaFeito: p.nome + ' agora está na célula ' + celulaLabel(celula) +
+                (reativar ? ' e voltou a contar como Ativo' : '') +
+                (conjuge ? ', junto com ' + conjuge.nome + ' (cônjuge)' : '') + '.',
             };
           });
           loadMembers(); loadMovimentacoes();
@@ -3638,6 +3653,13 @@
       cancelarEdicaoCelula: function () { cancelarEdicaoCelula(); },
       adminAba: state.adminAba,
       setAdminAba: function (aba) { return function () { setState({ adminAba: aba }); if (aba === 'acessos' && state.acessosStatus === 'idle') loadAcessos(); }; },
+      // O sino da barra de cima leva direto pra aba que tem o aviso.
+      irParaAvisos: function (aba) {
+        return function () {
+          setState({ tab: 'hierarquia', adminAba: aba, sidebarOpen: false, sheetOpen: false });
+          if (aba === 'acessos' && state.acessosStatus === 'idle') loadAcessos();
+        };
+      },
       semCelulaRows: linhasSemCelula(allPessoas),
       semCelulaTotal: pessoasSemCelula(allPessoas).length,
       semCelulaBusca: state.semCelulaBusca,
@@ -3834,7 +3856,15 @@
   // barra de abas (celular) e o painel "Mais" leem todos daqui — um
   // destino novo entra uma vez só.
   function destinosMenu(vals) {
+    // O contador da Administração soma o que só o administrador resolve:
+    // pedidos de acesso e gente esperando célula (que nenhum líder vê).
     var solicitacoesN = vals.souFull ? (vals.solicitacoes || []).length : 0;
+    var semCelulaN = vals.souFull ? (vals.semCelulaTotal || 0) : 0;
+    var adminN = solicitacoesN + semCelulaN;
+    var adminTitulo = [
+      solicitacoesN ? solicitacoesN + ' pedido(s) de acesso' : '',
+      semCelulaN ? semCelulaN + ' pessoa(s) sem célula' : '',
+    ].filter(Boolean).join(' · ');
     return [
       { grupo: 'Visão', itens: [
         { icon: 'home', label: 'Início', curto: 'Início', active: vals.isHome, onClick: vals.goHome, show: true },
@@ -3859,7 +3889,7 @@
       ] },
       { grupo: 'Sistema', itens: [
         { icon: 'hierarquia', label: 'Administração', curto: 'Admin', active: vals.isHierarquia, onClick: vals.goHierarquia, show: vals.souFull,
-          badge: solicitacoesN, badgeTitle: solicitacoesN === 1 ? '1 pedido de acesso novo' : solicitacoesN + ' pedidos de acesso novos' },
+          badge: adminN, badgeTitle: adminTitulo },
       ] },
     ];
   }
@@ -3894,6 +3924,14 @@
   // Barra de contexto: busca, recorte atual, ação principal e avisos.
   function topbarHtml(vals) {
     var pendentes = vals.souFull ? (vals.solicitacoes || []).length : 0;
+    // Quem está sem célula não aparece para nenhum líder — só para quem
+    // tem acesso total. Se o sino não avisasse, ninguém ficaria sabendo
+    // que tem gente esperando alocação na Administração.
+    var semCelula = vals.souFull ? (vals.semCelulaTotal || 0) : 0;
+    var avisos = [];
+    if (pendentes) avisos.push(pendentes + ' pedido(s) de acesso');
+    if (semCelula) avisos.push(semCelula + ' pessoa(s) sem célula');
+    var tituloSino = avisos.length ? avisos.join(' · ') : 'Nenhum aviso da administração';
     return '<header class="topbar vidro">' +
       '<label class="topbar-busca" for="busca-geral">' +
       '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#8a99ab" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4-4"></path></svg>' +
@@ -3904,9 +3942,9 @@
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>' +
       '<span class="lbl">Novo cadastro</span></button>' +
       (vals.souFull
-        ? '<button type="button" class="topbar-ico" ' + cb(vals.goHierarquia) + ' title="' + (pendentes ? pendentes + ' pedido(s) de acesso' : 'Nenhum pedido de acesso') + '" aria-label="Pedidos de acesso">' +
+        ? '<button type="button" class="topbar-ico" ' + cb(vals.irParaAvisos(semCelula && !pendentes ? 'semcelula' : 'acessos')) + ' title="' + escHtml(tituloSino) + '" aria-label="Avisos da administração">' +
           '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"></path><path d="M10.5 21a2 2 0 0 0 3 0"></path></svg>' +
-          (pendentes ? '<span class="nav-alerta-ponto"></span>' : '') + '</button>'
+          (avisos.length ? '<span class="nav-alerta-ponto"></span>' : '') + '</button>'
         : '') +
       '<button type="button" class="topbar-ico" ' + cb(vals.abrirSheet) + ' title="Conta, sincronização e ajustes" aria-label="Mais">' +
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="19" cy="12" r="1.7"></circle></svg>' +

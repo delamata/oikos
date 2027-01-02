@@ -593,13 +593,23 @@ grava a célula e registra a movimentação.
 Quem está fora da contagem volta a ser **Ativo** ao ser alocado, se a
 opção no topo da lista estiver marcada — é o caso comum de quem voltou.
 Desmarque para só dar uma célula sem mudar a situação. Se a pessoa tem
-cônjuge cadastrado, ele herda a célula e a situação, como em qualquer
-edição de ficha.
+cônjuge cadastrado, ele vai junto (entra e sai da fila com ela) e herda
+célula e situação, como em qualquer edição de ficha — o aviso na tela
+diz o nome de quem foi junto.
 
 A fila fica na Administração porque o acesso é decidido pela célula
 (`pode_ver_celula`): sem célula, **só quem tem acesso total enxerga a
 pessoa** — nenhum líder a vê, nem nos relatórios. Por isso alocar é
 urgente, e por isso a tela existe.
+
+Como ninguém mais enxerga essas pessoas, o aviso precisa chegar sozinho:
+o **sino** da barra de cima e o contador ao lado de **Administração** no
+menu somam os pedidos de acesso e quem está esperando célula. Clicar no
+sino abre direto a aba que tem o aviso.
+
+Nos gráficos por célula (Início, Trilho) essa gente não aparece — não
+está em célula nenhuma, e cada barra é uma célula. Ela continua contando
+nos indicadores de total, como todo mundo.
 
 ## Excluir um cadastro
 
