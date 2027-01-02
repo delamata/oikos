@@ -1778,18 +1778,42 @@
   }
 
   // Exclusão definitiva de cadastro — só Admin do sistema (botão fica
-  // escondido pra quem não é; a RLS também já exige acesso total pra
-  // apagar fora da própria célula). Usado pra tirar cadastros duplicados
-  // ou feitos por engano; o histórico de movimentações dessa pessoa
-  // some junto (on delete cascade).
+  // escondido pra quem não é; a função no banco também confere).
+  // Usado pra tirar cadastros duplicados ou feitos por engano.
+  //
+  // Passa por excluir_membro() (supabase/add_excluir_membro.sql) em vez
+  // de apagar direto: outras tabelas apontam pra members — inclusive as
+  // do Trilho do Vencedor, que vive no mesmo banco — e um delete direto
+  // voltava com a mensagem crua do Postgres sobre foreign key. A função
+  // devolve ok:false com a lista do que está preso ao cadastro; aí a
+  // gente pergunta e só então chama de novo forçando.
   function excluirMembro(p) {
     if (!sb) return;
     if (!window.confirm('Excluir definitivamente o cadastro de ' + p.nome + '? Essa ação não pode ser desfeita.')) return;
     setState({ excluindoMembroId: p.id });
-    sb.from('members').delete().eq('id', p.id).then(function (res) {
+    excluirMembroRpc(p, false);
+  }
+
+  function excluirMembroRpc(p, forcar) {
+    sb.rpc('excluir_membro', { p_member_id: p.id, p_forcar: !!forcar }).then(function (res) {
       if (res.error) {
-        window.alert('Não foi possível excluir: ' + res.error.message);
+        var msg = res.error.message || 'Não foi possível excluir.';
+        if (res.error.code === 'PGRST202' || /could not find the function/i.test(msg)) {
+          msg = 'Falta rodar supabase/add_excluir_membro.sql no SQL Editor do Supabase.';
+        }
+        window.alert('Não foi possível excluir: ' + msg);
         setState({ excluindoMembroId: null });
+        return;
+      }
+      var d = res.data || {};
+      if (d.ok === false) {
+        var itens = (d.itens || []).map(function (t) { return '\u2022 ' + t; }).join('\n');
+        var querTudo = window.confirm(
+          p.nome + ' não está só no cadastro. Excluir apaga junto:\n\n' + itens +
+          '\n\nIsso não pode ser desfeito. Quer mesmo excluir tudo?'
+        );
+        if (!querTudo) { setState({ excluindoMembroId: null }); return; }
+        excluirMembroRpc(p, true);
         return;
       }
       setState({ excluindoMembroId: null, selected: null });

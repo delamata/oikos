@@ -559,6 +559,43 @@ desmarcado: a tela ainda cadastra a pessoa e a posição/célula dela
 normalmente, e o login continua podendo ser criado do jeito de sempre
 (**Authentication → Users → Invite user**, passo 5 abaixo).
 
+## Excluir um cadastro
+
+Na ficha da pessoa, quem é Pastor/administrador vê **Excluir cadastro**.
+Serve pra tirar duplicado ou cadastro feito por engano — não é o caminho
+pra quem saiu da igreja (aí é **Situação**, que guarda o histórico).
+
+A exclusão passa pela function `excluir_membro()`
+([`supabase/add_excluir_membro.sql`](supabase/add_excluir_membro.sql)),
+em vez de apagar a linha direto. O motivo: várias tabelas apontam pra
+`members`, inclusive as do **Trilho do Vencedor**, que é outro app e vive
+no mesmo banco. Matrícula e presença de aula apontam com
+`on delete restrict` — de propósito, pra ninguém sumir com o histórico de
+curso de alguém sem querer. Resultado, antes: o delete direto voltava com
+a mensagem crua do Postgres (*"violates foreign key constraint
+enrollments_student_id_fkey on table enrollments"*) e quem estava na tela
+não tinha o que fazer com aquilo.
+
+Agora acontece assim:
+
+1. O app pergunta se é pra excluir e chama a function **sem forçar**.
+2. Se a pessoa estiver presa em alguma coisa, nada é apagado: a function
+   devolve a lista em português — matrículas e presenças no Trilho,
+   turmas em que é professor, células em que é discipulador/obreiro,
+   login vinculado.
+3. O app mostra essa lista e pergunta de novo, agora dizendo exatamente o
+   que vai embora junto. Só nesse segundo "sim" a exclusão acontece, e aí
+   a function limpa os vínculos na ordem certa.
+
+Quem não quer perder o histórico de curso tem a saída óbvia: responder
+"não" na segunda pergunta e, no Trilho do Vencedor, trocar o aluno da
+matrícula antes (caso clássico de cadastro duplicado).
+
+A function confere o acesso por conta própria (`meu_perfil().is_full`),
+então o botão escondido não é a única trava. Ela também roda num banco
+que não tenha o Trilho instalado — as tabelas dele são checadas com
+`to_regclass` antes de qualquer consulta.
+
 ## Login com Google
 
 A tela de entrada tem um botão **"Continuar com Google"**, além do
@@ -708,6 +745,7 @@ sistema.
    - Rode [`supabase/add_painel_acessos.sql`](supabase/add_painel_acessos.sql) uma vez — cria `acessos_da_rede()`, que diz quem tem login, quem foi convidado e quando entrou. É o que alimenta Administração → Acessos.
    - Rode [`supabase/add_troca_senha_primeiro_acesso.sql`](supabase/add_troca_senha_primeiro_acesso.sql) uma vez — cria `profiles.senha_trocada` e marca quem já usa o sistema como resolvido; só os logins criados daqui para frente passam pela tela de criar a própria senha (veja "Troca de senha no primeiro acesso").
    - Rode [`supabase/add_relatorios_acesso.sql`](supabase/add_relatorios_acesso.sql) uma vez, depois do `add_rede_conjuge.sql` — Pastor de Rede deixa de ter acesso total (passa a ver as redes que acompanha, como o Obreiro), a supervisão de discipuladores passa a contar no acesso, e cria `minhas_celulas()`, usada pelo Relatórios. Antes, rode a consulta de conferência que está no fim do arquivo para ver o que cada Pastor de Rede vai passar a enxergar.
+   - Rode [`supabase/add_excluir_membro.sql`](supabase/add_excluir_membro.sql) uma vez — cria `excluir_membro()`, usada pelo botão **Excluir cadastro** (veja "Excluir um cadastro" acima). Sem ela o botão avisa que falta rodar este arquivo.
    - Rode [`supabase/add_ver_lideranca_sem_celula.sql`](supabase/add_ver_lideranca_sem_celula.sql) uma vez, depois do `add_relatorios_acesso.sql` — Discipulador, Obreiro, Pastor de Rede e Pastor não têm célula, então ninguém além de acesso total os via em **Cadastro de Membros** (mesmo a si próprio), nem o histórico ou a presença de culto deles. Agora cada um vê, nessa tela, a si mesmo e quem está diretamente acima dele na rede — Líder vê o discipulador e o obreiro da própria célula, Discipulador vê o obreiro/pastor de rede acima dele, e assim por diante; acesso total continua vendo todo mundo. Já rodou esse arquivo antes de 2026-11-09? Rode de novo — ele ganhou a parte de histórico/presença de culto depois (é seguro rodar de novo, não duplica nada).
 5. Rode [`supabase/add_admin_area.sql`](supabase/add_admin_area.sql) uma vez, depois do `add_rbac.sql` (célula deixa de ser obrigatória pra liderança sênior, e vira uma tabela de verdade em vez de lista fixa — veja "Administração" acima). É um passo pra **todo mundo**, novo ou existente, não só quem já tinha o app rodando antes.
 6. Rode [`supabase/add_public_cadastro_view.sql`](supabase/add_public_cadastro_view.sql) uma vez, depois do `add_admin_area.sql` — e **logo em seguida** [`supabase/remover_acesso_publico.sql`](supabase/remover_acesso_publico.sql), que apaga essa view (o sistema não tem mais consulta pública) e cria as funções `liderancas_publicas()` e `lider_ja_cadastrado()` usadas pelo "Já sou líder". Em instalação nova dá para pular o `add_public_cadastro_view.sql` e rodar só o `remover_acesso_publico.sql`. É um passo pra **todo mundo**.
